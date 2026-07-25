@@ -5,6 +5,7 @@ import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
 import LineaTiempo from '../components/LineaTiempo.jsx';
 import LineasPersonas from '../components/LineasPersonas.jsx';
+import BarrasApiladas from '../components/BarrasApiladas.jsx';
 import Loader from '../components/Loader.jsx';
 import { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
 import { colorEstadoBug } from '../components/EstadoBug.jsx';
@@ -98,16 +99,6 @@ export default function Resumen() {
     ],
   })) : []), [ejec]);
 
-  // El total diario de HUs completadas = suma de las personas (cada HU se
-  // atribuye a una sola), así que cuadra exacto con la gráfica de abajo.
-  const serieHus = useMemo(() => {
-    if (!husDia || !husDia.fechas || !husDia.fechas.length) return [];
-    return husDia.fechas.map((f, i) => ({
-      fecha: f,
-      valor: husDia.personas.reduce((s, p) => s + (p.valores[i] || 0), 0),
-    }));
-  }, [husDia]);
-
   const husResp = useMemo(() => (data ? porResponsable(data.hus, colorPersona) : []), [data, colorPersona]);
   const bugsResp = useMemo(() => (data ? porResponsable(data.bugs, colorPersona) : []), [data, colorPersona]);
 
@@ -173,33 +164,22 @@ export default function Resumen() {
       <section className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
           <h2>Historias completadas por día</h2>
-          {husDia ? <span className="card-sub">{husDia.total} HUs completadas · últimos {husDia.dias} días</span> : null}
-        </div>
-        <p className="muted" style={{ marginTop: -6, marginBottom: 12, fontSize: 12 }}>
-          Una HU cuenta el día en que se ejecutó su último caso pendiente, sin importar el resultado
-          (Passed, Failed, Blocked o N/A). Si a algún caso le falta ejecutarse, todavía no cuenta.
-        </p>
-        {husDia
-          ? <LineaTiempo serie={serieHus} unidadSingular="historia completada" unidadPlural="historias completadas" />
-          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
-      </section>
-
-      <section className="card" style={{ marginBottom: 14 }}>
-        <div className="card-head">
-          <h2>Historias completadas por día · por persona</h2>
-          {husDia && husDia.personas ? (
+          {husDia ? (
             <span className="card-sub">
-              {husDia.total} HUs completadas · {husDia.personas.length} personas
+              {husDia.total} completadas · {husDia.personas.length} personas · últimos {husDia.dias} días
             </span>
           ) : null}
         </div>
-        <p className="muted" style={{ marginTop: -6, marginBottom: 12, fontSize: 12 }}>
-          Las mismas historias de arriba, repartidas: cada una se atribuye a quien ejecutó más
-          casos de ella (si empatan, a quien la cerró), así que las líneas suman el total.
+        <p className="muted" style={{ marginTop: -6, marginBottom: 14, fontSize: 12, lineHeight: 1.55 }}>
+          La altura de cada barra es el total del día y los colores muestran quién aportó.
+          Una HU cuenta el día en que se ejecutó su <b>último caso pendiente</b>, sin importar el
+          resultado (Passed, Failed, Blocked o N/A); si a algún caso le falta ejecutarse, todavía
+          no cuenta. Cada historia se atribuye a quien ejecutó más casos de ella.
         </p>
         {husDia
-          ? <LineasPersonas fechas={husDia.fechas} personas={husDia.personas} colorPersona={colorPersona} />
-          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
+          ? <BarrasApiladas fechas={husDia.fechas} personas={husDia.personas}
+              colorPersona={colorPersona} unidad="historias completadas" />
+          : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
       </section>
 
       {/* Col. izquierda: Historias · Col. derecha: Bugs (2 filas: estado / responsable) */}
