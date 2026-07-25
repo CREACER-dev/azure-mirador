@@ -538,18 +538,48 @@ function qaStatuses(force) {
   return _unaVez(_enVueloQa, () => _qaStatuses(force));
 }
 
-async function _qaStatuses(force) {
+// ── Lectura de test points, compartida ──
+// Es la parte cara (~6 s: una llamada por suite de requerimiento), así que se lee
+// UNA vez y de ahí salen tanto el estado QA como las HUs completadas por día.
+const _ptsCache = { at: 0, data: null };
+const _enVueloPts = { p: null };
+
+function testPointsPorHu(force) {
+  if (!force && _ptsCache.data && Date.now() - _ptsCache.at < 60000) return Promise.resolve(_ptsCache.data);
+  return _unaVez(_enVueloPts, () => _leerTestPoints(force));
+}
+
+async function _leerTestPoints(force) {
   const { huSuites } = await _faseIndex(force);
   const refs = [];
   Object.entries(huSuites).forEach(([hu, arr]) => arr.forEach((s) => refs.push({ hu: Number(hu), ...s })));
 
-  // Ejecuciones (test points) por suite, en paralelo
-  const casos = {};
+  const porHu = {};
   await _chunkForEach(refs, 25, async (r) => {
     const pts = (await api('/_apis/testplan/Plans/' + r.planId + '/Suites/' + r.suiteId + '/TestPoint')).value || [];
-    const c = (casos[r.hu] = casos[r.hu] || { total: 0, passed: 0, failed: 0, blocked: 0, na: 0, inprogress: 0, none: 0 });
-    pts.forEach((pt) => { c.total++; c[_normOutcome(pt)]++; });
+    const h = porHu[r.hu] || (porHu[r.hu] = {
+      casos: { total: 0, passed: 0, failed: 0, blocked: 0, na: 0, inprogress: 0, none: 0 },
+      puntos: [],
+    });
+    pts.forEach((pt) => {
+      const o = _normOutcome(pt);
+      const det = (pt.results && pt.results.lastResultDetails) || {};
+      h.casos.total++; h.casos[o]++;
+      h.puntos.push({
+        outcome: o,
+        iso: det.dateCompleted && !/^0001/.test(det.dateCompleted) ? det.dateCompleted : null,
+        quien: det.runBy ? det.runBy.displayName : null,
+      });
+    });
   });
+  _ptsCache.data = porHu; _ptsCache.at = Date.now();
+  return porHu;
+}
+
+async function _qaStatuses(force) {
+  const porHu = await testPointsPorHu(force);
+  const casos = {};
+  Object.entries(porHu).forEach(([hu, h]) => { casos[hu] = h.casos; });
 
   // Bugs por HU (hijos, vía System.Parent)
   const bugs = {};
@@ -575,10 +605,98 @@ async function _qaStatuses(force) {
   return out;
 }
 
+// ── SERIE TEMPORAL: Historias COMPLETADAS por día y por persona ──
+// Una HU cuenta como completada cuando TODOS sus casos están ejecutados, sin
+// importar el resultado (passed, failed, blocked o N/A). Si a alguno le falta
+// ejecutarse —o está a medias— la HU no cuenta todavía.
+//   · Día      = cuando se ejecutó el último caso que faltaba.
+//   · Persona  = quien ejecutó MÁS casos de esa HU (empate → quien la cerró).
+const OUTCOME_EJECUTADO = new Set(['passed', 'failed', 'blocked', 'na']);
+const _husCache = { at: 0, key: '', data: null };
+const _enVueloHus = { p: null };
+
+function husCompletadasPorDia(dias = 60) {
+  const key = String(dias);
+  if (_husCache.data && _husCache.key === key && Date.now() - _husCache.at < 60000) {
+    return Promise.resolve(_husCache.data);
+  }
+  return _unaVez(_enVueloHus, () => _husCompletadasPorDia(dias));
+}
+
+async function _husCompletadasPorDia(dias) {
+  const porHu = await testPointsPorHu();
+
+  // Un "evento" por cada HU que quedó completa: qué día y de quién es.
+  const eventos = [];
+  Object.entries(porHu).forEach(([hu, h]) => {
+    const pts = h.puntos;
+    if (!pts.length) return;
+    if (!pts.every((p) => OUTCOME_EJECUTADO.has(p.outcome))) return; // falta ejecutar alguno
+
+    const conFecha = pts.filter((p) => p.iso).sort((a, b) => new Date(b.iso) - new Date(a.iso));
+    const fecha = conFecha.length ? _diaLocal(conFecha[0].iso) : null;
+    if (!fecha) return;
+    const cerroLa = conFecha[0].quien;
+
+    const cuenta = {};
+    pts.forEach((p) => { if (p.quien) cuenta[p.quien] = (cuenta[p.quien] || 0) + 1; });
+    let persona = null, max = -1;
+    Object.keys(cuenta).sort((a, b) => a.localeCompare(b)).forEach((n) => {
+      const c = cuenta[n];
+      if (c > max || (c === max && n === cerroLa)) { max = c; persona = n; }
+    });
+    if (!persona) return;
+
+    eventos.push({ hu: Number(hu), fecha, persona });
+  });
+
+  if (!eventos.length) {
+    const vacio = { fechas: [], personas: [], total: 0, dias: 0 };
+    _husCache.data = vacio; _husCache.key = String(dias); _husCache.at = Date.now();
+    return vacio;
+  }
+
+  // Rango de fechas (mismo criterio que las ejecuciones por día).
+  const dias_ = eventos.map((e) => e.fecha).sort();
+  const hoy = new Date();
+  const desdeLimite = new Date(hoy); desdeLimite.setDate(desdeLimite.getDate() - dias);
+  const primero = new Date(dias_[0] + 'T12:00:00');
+  const inicio = primero > desdeLimite ? primero : desdeLimite;
+  const ultimo = new Date(dias_[dias_.length - 1] + 'T12:00:00');
+  const fin = ultimo > hoy ? ultimo : hoy;
+
+  const fechas = [];
+  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  for (const cur = new Date(inicio); cur <= fin; cur.setDate(cur.getDate() + 1)) fechas.push(fmt(cur));
+  const idx = Object.fromEntries(fechas.map((f, i) => [f, i]));
+
+  const porPersona = {};
+  eventos.forEach((e) => {
+    if (!(e.fecha in idx)) return; // quedó fuera del rango pedido
+    const v = porPersona[e.persona] || (porPersona[e.persona] = new Array(fechas.length).fill(0));
+    v[idx[e.fecha]]++;
+  });
+
+  const personas = Object.entries(porPersona)
+    .map(([nombre, valores]) => ({ nombre, valores, total: valores.reduce((a, b) => a + b, 0) }))
+    .filter((p) => p.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  const data = {
+    fechas, personas,
+    total: personas.reduce((s, p) => s + p.total, 0),
+    dias: fechas.length,
+  };
+  _husCache.data = data; _husCache.key = String(dias); _husCache.at = Date.now();
+  return data;
+}
+
 // Datos derivados que caducan cuando se escribe en Azure (estado QA, ejecuciones).
 function _invalidarDerivados() {
   _qaCache.at = 0; _qaCache.data = null;
   _ejecCache.at = 0; _ejecCache.key = ''; _ejecCache.data = null;
+  _husCache.at = 0; _husCache.key = ''; _husCache.data = null;
+  _ptsCache.at = 0; _ptsCache.data = null;
 }
 
 // Al cambiar de proyecto/organización hay que botar TODO lo cacheado.
@@ -593,7 +711,7 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
-  qaStatuses, ejecucionesPorDia, tipos,
+  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, tipos,
   assignWorkItem, changeState,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

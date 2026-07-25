@@ -33,6 +33,7 @@ export const getDetalle = (id) => j('/api/workitems/' + id + '/detalle');
 export const getBugDetalle = (id) => j('/api/workitems/' + id + '/bug-detalle');
 export const getQaStatus = () => j('/api/qa-status');
 export const getEjecuciones = (dias = 60) => j('/api/ejecuciones?dias=' + dias);
+export const getHusCompletadas = (dias = 60) => j('/api/hus-completadas?dias=' + dias);
 
 export const assignWorkItem = (id, assignee) =>
   j('/api/workitems/' + id + '/assign', {

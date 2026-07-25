@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers, getEjecuciones } from '../api.js';
+import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers, getEjecuciones, getHusCompletadas } from '../api.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
@@ -33,15 +33,17 @@ export default function Resumen() {
   const [data, setData] = useState(null);
   const [qa, setQa] = useState(null); // 2a fase: estado QA (más lento)
   const [ejec, setEjec] = useState(null); // 2a fase: ejecuciones por día
+  const [husDia, setHusDia] = useState(null); // 2a fase: HUs completadas por día
   const [err, setErr] = useState(null);
 
   const load = () => {
-    setData(null); setErr(null); setQa(null); setEjec(null);
+    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null);
     Promise.all([getSummary(), getPhases(), getUserStories(), getBugs(), getMembers()])
       .then(([s, p, hus, bugs, members]) => setData({ s, p, hus, bugs, members }))
       .catch((e) => setErr(e.message));
     getQaStatus().then(setQa).catch(() => setQa({}));
     getEjecuciones(60).then(setEjec).catch(() => setEjec({ serie: [], total: 0 }));
+    getHusCompletadas(60).then(setHusDia).catch(() => setHusDia({ fechas: [], personas: [], total: 0 }));
   };
   useEffect(load, []);
 
@@ -146,6 +148,24 @@ export default function Resumen() {
         {ejec
           ? <LineasPersonas fechas={ejec.fechas} personas={ejec.personas} colorPersona={colorPersona} />
           : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Cargando ejecuciones…</span></div>}
+      </section>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <h2>Historias completadas por día · por persona</h2>
+          {husDia && husDia.personas ? (
+            <span className="card-sub">
+              {husDia.total} HUs completadas · {husDia.personas.length} personas
+            </span>
+          ) : null}
+        </div>
+        <p className="muted" style={{ marginTop: -6, marginBottom: 12, fontSize: 12 }}>
+          Una HU cuenta el día en que se ejecutó su último caso pendiente (sin importar el resultado),
+          y se atribuye a quien ejecutó más casos de esa historia.
+        </p>
+        {husDia
+          ? <LineasPersonas fechas={husDia.fechas} personas={husDia.personas} colorPersona={colorPersona} />
+          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
       </section>
 
       {/* Col. izquierda: Historias · Col. derecha: Bugs (2 filas: estado / responsable) */}
