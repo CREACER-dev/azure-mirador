@@ -1,0 +1,19 @@
+{
+  "name": "azure-mirador-server",
+  "version": "0.1.0",
+  "description": "Backend proxy (solo local) para leer/escribir Azure DevOps con tu propio PAT",
+  "type": "commonjs",
+  "main": "src/index.js",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test:lectura": "node test-lectura.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}

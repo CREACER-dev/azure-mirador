@@ -1,0 +1,12 @@
+{
+  "_ayuda": "OPCIONAL. Solo crea config.json (copiando este archivo) si tu equipo nombra las cosas distinto. Si no existe, la app usa estos mismos valores por defecto y autodetecta los tipos.",
+
+  "tipoHistoria": "auto",
+  "tipoBug": "auto",
+
+  "patronFase": "Fase\\s*(\\d+)",
+  "patronConsecutivo": "HU-[0-9A-Za-z]+-[A-Za-z]+-(\\d+)",
+
+  "estadosCerrados": ["cerrado", "closed", "done", "completado", "completed"],
+  "estadosRemovidos": ["removido", "removed", "eliminado", "descartado", "cut"]
+}

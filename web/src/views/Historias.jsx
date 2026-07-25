@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useState } from 'react';
+import { getUserStories, getMembers, getStates, getQaStatus, assignWorkItem } from '../api.js';
+import Loader from '../components/Loader.jsx';
+import DetalleHU from '../components/DetalleHU.jsx';
+import QaChip, { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
+import Persona, { paletaPersonas, iniciales, nombreCorto } from '../components/Persona.jsx';
+import Panel from '../components/Panel.jsx';
+import Chip from '../components/Chip.jsx';
+import WiLink from '../components/WiLink.jsx';
+import { IconSearch, IconEye, IconUser } from '../components/Icons.jsx';
+
+const SIN_ASIGNAR = '__none__';
+const SIN_FASE = 'Sin fase';
+
+// Colores de fase: paleta categórica en el orden de los Test Plans.
+const COLOR_FASE = ['var(--series-1)', 'var(--series-3)', 'var(--series-4)',
+  'var(--series-2)', 'var(--series-5)', 'var(--series-7)', 'var(--series-6)'];
+const faseCorta = (f) => { const m = (f || '').match(/Fase\s*\d+/i); return m ? m[0] : f; };
+
+export default function Historias() {
+  const [hus, setHus] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [states, setStates] = useState([]);
+  const [qa, setQa] = useState(null); // { [huId]: { estado, casos, bugs } } — 2a fase
+  const [err, setErr] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [detalle, setDetalle] = useState(null);
+
+  // Filtros
+  const [q, setQ] = useState('');
+  const [fFase, setFFase] = useState([]);
+  const [fEstado, setFEstado] = useState([]);
+  const [fResp, setFResp] = useState([]);
+
+  const load = () => {
+    setHus(null); setErr(null); setQa(null);
+    Promise.all([getUserStories(), getMembers(), getStates('User Story')])
+      .then(([h, m, s]) => { setHus(h); setMembers(m); setStates(s); })
+      .catch((e) => setErr(e.message));
+    getQaStatus().then(setQa).catch(() => setQa({}));
+  };
+  useEffect(load, []);
+
+  // Color estable por persona (mismo criterio que en Bugs).
+  const colorPersona = useMemo(
+    () => paletaPersonas((members || []).map((m) => m.nombre).concat(
+      (hus || []).map((h) => (h.asignado ? h.asignado.nombre : null)))),
+    [members, hus],
+  );
+
+  // Contadores sobre el total (no sobre lo filtrado), para no perder el panorama.
+  const stats = useMemo(() => {
+    if (!hus) return null;
+    const porFase = {}, porResp = {}, ordenFase = [];
+    hus.forEach((h) => {
+      if (!(h.fase in porFase)) { porFase[h.fase] = 0; ordenFase.push(h.fase); }
+      porFase[h.fase]++;
+      const k = h.asignado ? h.asignado.nombre : SIN_ASIGNAR;
+      porResp[k] = (porResp[k] || 0) + 1;
+    });
+    const porEstado = {};
+    if (qa) hus.forEach((h) => {
+      const e = qa[h.id] ? qa[h.id].estado : null;
+      if (e) porEstado[e] = (porEstado[e] || 0) + 1;
+    });
+    return {
+      fases: ordenFase.map((f, i) => [f, porFase[f], f === SIN_FASE ? 'var(--muted)' : COLOR_FASE[i % COLOR_FASE.length]]),
+      resp: Object.entries(porResp).sort((a, b) => b[1] - a[1]),
+      estados: ORDEN_QA.filter((e) => porEstado[e]).map((e) => [e, porEstado[e]]),
+      ok: porEstado['Ok'] || 0,
+    };
+  }, [hus, qa]);
+
+  const filtered = useMemo(() => {
+    if (!hus) return [];
+    const t = q.trim().toLowerCase();
+    return hus.filter((h) => {
+      if (t && !(String(h.id).includes(t) || (h.titulo || '').toLowerCase().includes(t))) return false;
+      if (fFase.length && !fFase.includes(h.fase)) return false;
+      if (fEstado.length) {
+        const e = qa && qa[h.id] ? qa[h.id].estado : null;
+        if (!e || !fEstado.includes(e)) return false;
+      }
+      if (fResp.length) {
+        const key = h.asignado ? h.asignado.nombre : SIN_ASIGNAR;
+        if (!fResp.includes(key)) return false;
+      }
+      return true;
+    });
+  }, [hus, qa, q, fFase, fEstado, fResp]);
+
+  if (err) return <div className="banner error">{err}</div>;
+  if (!hus) return <Loader texto="Cargando historias desde Azure…" />;
+
+  const hayFiltro = q || fFase.length || fEstado.length || fResp.length;
+  const limpiar = () => { setQ(''); setFFase([]); setFEstado([]); setFResp([]); };
+  const toggle = (lista, set, valor) =>
+    set(lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor]);
+
+  async function reasignar(hu, email) {
+    setEditing(null);
+    if (!email) return;
+    const p = members.find((m) => m.email === email);
+    const nombre = p ? p.nombre : email;
+    if (!window.confirm(`¿Reasignar la HU #${hu.id} a ${nombre}?\n\nSe escribirá en Azure DevOps.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await assignWorkItem(hu.id, email);
+      setHus((prev) => prev.map((x) => (x.id === hu.id ? { ...x, asignado: r.asignado } : x)));
+      setMsg({ tipo: 'ok', texto: `✔ HU #${hu.id} reasignada a ${r.asignado ? r.asignado.nombre : nombre}.` });
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: `No se pudo reasignar #${hu.id}: ${e.message}` });
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="view">
+      <div className="view-head">
+        <h1>Historias de Usuario</h1>
+        <button className="btn ghost" onClick={load} disabled={busy}>Actualizar</button>
+      </div>
+
+      {msg && <div className={'banner ' + (msg.tipo === 'ok' ? 'ok' : 'error')}>{msg.texto}</div>}
+
+      {stats && (
+        <Panel
+          valor={hayFiltro ? filtered.length : hus.length}
+          sub={hayFiltro ? `de ${hus.length} HUs` : 'historias'}
+          sub2={qa ? `${stats.ok} en Ok` : 'calculando estado QA…'}
+          segmentos={stats.estados.map(([e, n]) => ({ label: e, valor: n, color: colorEstadoQa(e) }))}
+        >
+          {qa && (
+            <div className="chips">
+              {stats.estados.map(([estado, n]) => (
+                <Chip key={estado} label={estado} valor={n} color={colorEstadoQa(estado)}
+                  activo={fEstado.includes(estado)} onClick={() => toggle(fEstado, setFEstado, estado)} />
+              ))}
+            </div>
+          )}
+
+          <div className="chips">
+            {stats.fases.map(([fase, n, color]) => (
+              <Chip key={fase} label={fase} corto={faseCorta(fase)} valor={n} color={color}
+                activo={fFase.includes(fase)} onClick={() => toggle(fFase, setFFase, fase)} />
+            ))}
+          </div>
+
+          <div className="chips">
+            {stats.resp.map(([nombre, n]) => (
+              <Chip key={nombre}
+                label={nombre === SIN_ASIGNAR ? 'Sin asignar' : nombre}
+                corto={nombre === SIN_ASIGNAR ? 'Sin asignar' : nombreCorto(nombre)}
+                valor={n}
+                color={nombre === SIN_ASIGNAR ? 'var(--muted)' : colorPersona(nombre)}
+                avatar={nombre === SIN_ASIGNAR ? '—' : iniciales(nombre)}
+                activo={fResp.includes(nombre)} onClick={() => toggle(fResp, setFResp, nombre)} />
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      <div className="filters">
+        <div className="search">
+          <IconSearch />
+          <input className="input" placeholder="Buscar por ID o título…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {q && <button className="clear-x" onClick={() => setQ('')} aria-label="Limpiar búsqueda">×</button>}
+        </div>
+        {hayFiltro ? <button className="btn ghost sm" onClick={limpiar}>Limpiar filtros</button> : null}
+      </div>
+
+      <section className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th style={{ width: 70 }}>ID</th>
+                <th style={{ minWidth: 260 }}>Título</th>
+                <th style={{ width: 190 }}>Test Plan</th>
+                <th style={{ width: 150 }}>Estado</th>
+                <th style={{ width: 175 }}>Responsable</th>
+                <th style={{ width: 100 }}>Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr><td colSpan={6} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
+                  Sin resultados para los filtros aplicados.
+                </td></tr>
+              ) : filtered.map((h) => (
+                <tr key={h.id}>
+                  <td><WiLink id={h.id} /></td>
+                  <td>{h.titulo}</td>
+                  <td>
+                    {h.fase === SIN_FASE ? <span className="muted">Sin fase</span> : <span className="estado">{h.fase}</span>}
+                  </td>
+                  <td><QaChip info={qa ? (qa[h.id] || null) : undefined} /></td>
+                  <td>
+                    <Persona
+                      nombre={h.asignado ? h.asignado.nombre : null}
+                      color={h.asignado ? colorPersona(h.asignado.nombre) : null}
+                    />
+                  </td>
+                  <td>
+                    {editing === h.id ? (
+                      <select className="select" autoFocus defaultValue=""
+                        onChange={(e) => reasignar(h, e.target.value)} onBlur={() => setEditing(null)}>
+                        <option value="">Elegir persona…</option>
+                        {members.map((m) => <option key={m.email} value={m.email}>{m.nombre}</option>)}
+                      </select>
+                    ) : (
+                      <div className="row-actions">
+                        <button className="icon-act" title="Ver detalle (casos y bugs)" disabled={busy}
+                          onClick={() => setDetalle(h)}><IconEye /></button>
+                        <button className="icon-act" title="Reasignar" disabled={busy}
+                          onClick={() => setEditing(h.id)}><IconUser /></button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {detalle && (
+        <DetalleHU
+          hu={detalle}
+          states={states}
+          colorPersona={colorPersona}
+          onClose={() => setDetalle(null)}
+          onEstadoChange={(id, est) => setHus((prev) => prev.map((x) => (x.id === id ? { ...x, estado: est } : x)))}
+        />
+      )}
+    </div>
+  );
+}

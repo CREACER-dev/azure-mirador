@@ -1,0 +1,188 @@
+import { useEffect, useMemo, useState } from 'react';
+import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers, getEjecuciones } from '../api.js';
+import Kpi from '../components/Kpi.jsx';
+import Bars from '../components/Bars.jsx';
+import Donut from '../components/Donut.jsx';
+import LineaTiempo from '../components/LineaTiempo.jsx';
+import LineasPersonas from '../components/LineasPersonas.jsx';
+import Loader from '../components/Loader.jsx';
+import { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
+import { colorEstadoBug } from '../components/EstadoBug.jsx';
+import { paletaPersonas } from '../components/Persona.jsx';
+import { OUTCOME, ORDEN_OUTCOME, COLOR_SIN_PLAN } from '../components/Outcome.jsx';
+
+const SIN_ASIGNAR = 'Sin asignar';
+
+// Agrupa una lista de work items por responsable, ordenado de mayor a menor.
+function porResponsable(items, colorPersona) {
+  const conteo = {};
+  (items || []).forEach((x) => {
+    const k = x.asignado ? x.asignado.nombre : SIN_ASIGNAR;
+    conteo[k] = (conteo[k] || 0) + 1;
+  });
+  return Object.entries(conteo)
+    .sort((a, b) => b[1] - a[1])
+    .map(([nombre, n]) => ({
+      label: nombre,
+      valor: n,
+      color: nombre === SIN_ASIGNAR ? 'var(--muted)' : colorPersona(nombre),
+    }));
+}
+
+export default function Resumen() {
+  const [data, setData] = useState(null);
+  const [qa, setQa] = useState(null); // 2a fase: estado QA (más lento)
+  const [ejec, setEjec] = useState(null); // 2a fase: ejecuciones por día
+  const [err, setErr] = useState(null);
+
+  const load = () => {
+    setData(null); setErr(null); setQa(null); setEjec(null);
+    Promise.all([getSummary(), getPhases(), getUserStories(), getBugs(), getMembers()])
+      .then(([s, p, hus, bugs, members]) => setData({ s, p, hus, bugs, members }))
+      .catch((e) => setErr(e.message));
+    getQaStatus().then(setQa).catch(() => setQa({}));
+    getEjecuciones(60).then(setEjec).catch(() => setEjec({ serie: [], total: 0 }));
+  };
+  useEffect(load, []);
+
+  // Color estable por persona, igual que en Historias y Bugs.
+  const colorPersona = useMemo(
+    () => paletaPersonas((data ? data.members : []).map((m) => m.nombre)),
+    [data],
+  );
+
+  // HUs por estado QA
+  const husQa = useMemo(() => {
+    if (!qa) return null;
+    const conteo = {};
+    Object.values(qa).forEach((x) => { conteo[x.estado] = (conteo[x.estado] || 0) + 1; });
+    return ORDEN_QA.filter((e) => conteo[e])
+      .map((e) => ({ label: e, valor: conteo[e], color: colorEstadoQa(e) }));
+  }, [qa]);
+
+  // Bugs por estado (viene del resumen, sin llamadas extra)
+  const bugsEstado = useMemo(() => {
+    if (!data) return [];
+    const porEstado = data.s.porTipoEstado['Bug'] || {};
+    return Object.entries(porEstado)
+      .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+      .map(([estado, n]) => ({ label: estado, valor: n, color: colorEstadoBug(estado) }));
+  }, [data]);
+
+  // Casos de prueba por resultado de ejecución (suma de los test points de todas las HUs).
+  // Los casos que no están en ningún plan se muestran aparte para cuadrar con el total.
+  const casosOutcome = useMemo(() => {
+    if (!qa || !data) return null;
+    const acc = { passed: 0, failed: 0, blocked: 0, inprogress: 0, na: 0, none: 0 };
+    Object.values(qa).forEach((x) => {
+      ORDEN_OUTCOME.forEach((k) => { acc[k] += (x.casos && x.casos[k]) || 0; });
+    });
+    const enPlanes = ORDEN_OUTCOME.reduce((s, k) => s + acc[k], 0);
+    const sinPlan = Math.max(0, (data.s.porTipo['Test Case'] || 0) - enPlanes);
+    const arr = ORDEN_OUTCOME
+      .filter((k) => acc[k] > 0)
+      .map((k) => ({ label: OUTCOME[k].label, valor: acc[k], color: OUTCOME[k].color }));
+    if (sinPlan) arr.push({ label: 'Sin plan de pruebas', valor: sinPlan, color: COLOR_SIN_PLAN });
+    return arr;
+  }, [qa, data]);
+
+  const husResp = useMemo(() => (data ? porResponsable(data.hus, colorPersona) : []), [data, colorPersona]);
+  const bugsResp = useMemo(() => (data ? porResponsable(data.bugs, colorPersona) : []), [data, colorPersona]);
+
+  if (err) return <div className="banner error">{err}</div>;
+  if (!data) return <Loader />;
+
+  const { s, p } = data;
+  const tipos = Object.entries(s.porTipo)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, value]) => ({ label, value }));
+  const fases = Object.entries(p.conteo).map(([label, value]) => ({
+    label: label.replace(/^Fase /, 'F').replace(/ - .*/, '').replace(/:.*/, '').trim(),
+    value,
+  }));
+
+  return (
+    <div className="view">
+      <div className="view-head">
+        <h1>Resumen</h1>
+        <button className="btn ghost" onClick={load}>Actualizar</button>
+      </div>
+
+      <div className="grid-2" style={{ marginBottom: 14 }}>
+        <div className="kpi-col">
+          <Kpi label="Work items" value={s.total} />
+          <Kpi label="Test Plans (Fases)" value={s.porTipo['Test Plan'] || 0} />
+        </div>
+
+        <section className="card">
+          <h2>Casos de prueba · por outcome</h2>
+          {casosOutcome
+            ? <Donut data={casosOutcome} unidad="casos" />
+            : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando ejecuciones…</span></div>}
+        </section>
+      </div>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <h2>Casos de prueba ejecutados por día</h2>
+          {ejec && ejec.serie.length ? (
+            <span className="card-sub">
+              {ejec.total} ejecuciones · últimos {ejec.dias} días
+            </span>
+          ) : null}
+        </div>
+        {ejec
+          ? <LineaTiempo serie={ejec.serie} />
+          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Cargando ejecuciones…</span></div>}
+      </section>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <h2>Casos ejecutados por día · por persona</h2>
+          {ejec && ejec.personas ? (
+            <span className="card-sub">{ejec.personas.length} personas con ejecuciones</span>
+          ) : null}
+        </div>
+        {ejec
+          ? <LineasPersonas fechas={ejec.fechas} personas={ejec.personas} colorPersona={colorPersona} />
+          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Cargando ejecuciones…</span></div>}
+      </section>
+
+      {/* Col. izquierda: Historias · Col. derecha: Bugs (2 filas: estado / responsable) */}
+      <div className="grid-2">
+        <section className="card">
+          <h2>Historias de Usuario · por estado QA</h2>
+          {husQa
+            ? <Donut data={husQa} unidad="HUs" />
+            : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando estado QA…</span></div>}
+        </section>
+
+        <section className="card">
+          <h2>Bugs · por estado</h2>
+          <Donut data={bugsEstado} unidad="bugs" />
+        </section>
+
+        <section className="card">
+          <h2>Historias de Usuario · por responsable</h2>
+          <Donut data={husResp} unidad="HUs" />
+        </section>
+
+        <section className="card">
+          <h2>Bugs · por responsable</h2>
+          <Donut data={bugsResp} unidad="bugs" />
+        </section>
+      </div>
+
+      <div className="grid-2" style={{ marginTop: 14 }}>
+        <section className="card">
+          <h2>Distribución por tipo</h2>
+          <Bars data={tipos} />
+        </section>
+        <section className="card">
+          <h2>Historias de Usuario por Fase</h2>
+          <Bars data={fases} color="var(--series-7)" />
+        </section>
+      </div>
+    </div>
+  );
+}
