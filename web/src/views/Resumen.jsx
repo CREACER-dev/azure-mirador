@@ -88,6 +88,26 @@ export default function Resumen() {
     return arr;
   }, [qa, data]);
 
+  // Series para los gráficos de línea "generales" (una sola métrica por día).
+  const serieEjec = useMemo(() => (ejec && ejec.serie ? ejec.serie.map((d) => ({
+    fecha: d.fecha,
+    valor: d.ejec,
+    detalle: [
+      { label: 'passed', valor: d.passed, color: 'var(--ok)' },
+      { label: 'no passed', valor: d.noPassed, color: 'var(--series-2)' },
+    ],
+  })) : []), [ejec]);
+
+  // El total diario de HUs completadas = suma de las personas (cada HU se
+  // atribuye a una sola), así que cuadra exacto con la gráfica de abajo.
+  const serieHus = useMemo(() => {
+    if (!husDia || !husDia.fechas || !husDia.fechas.length) return [];
+    return husDia.fechas.map((f, i) => ({
+      fecha: f,
+      valor: husDia.personas.reduce((s, p) => s + (p.valores[i] || 0), 0),
+    }));
+  }, [husDia]);
+
   const husResp = useMemo(() => (data ? porResponsable(data.hus, colorPersona) : []), [data, colorPersona]);
   const bugsResp = useMemo(() => (data ? porResponsable(data.bugs, colorPersona) : []), [data, colorPersona]);
 
@@ -134,7 +154,7 @@ export default function Resumen() {
           ) : null}
         </div>
         {ejec
-          ? <LineaTiempo serie={ejec.serie} />
+          ? <LineaTiempo serie={serieEjec} unidadSingular="caso ejecutado" unidadPlural="casos ejecutados" />
           : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Cargando ejecuciones…</span></div>}
       </section>
 
@@ -152,6 +172,20 @@ export default function Resumen() {
 
       <section className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
+          <h2>Historias completadas por día</h2>
+          {husDia ? <span className="card-sub">{husDia.total} HUs completadas · últimos {husDia.dias} días</span> : null}
+        </div>
+        <p className="muted" style={{ marginTop: -6, marginBottom: 12, fontSize: 12 }}>
+          Una HU cuenta el día en que se ejecutó su último caso pendiente, sin importar el resultado
+          (Passed, Failed, Blocked o N/A). Si a algún caso le falta ejecutarse, todavía no cuenta.
+        </p>
+        {husDia
+          ? <LineaTiempo serie={serieHus} unidadSingular="historia completada" unidadPlural="historias completadas" />
+          : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
+      </section>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
           <h2>Historias completadas por día · por persona</h2>
           {husDia && husDia.personas ? (
             <span className="card-sub">
@@ -160,8 +194,8 @@ export default function Resumen() {
           ) : null}
         </div>
         <p className="muted" style={{ marginTop: -6, marginBottom: 12, fontSize: 12 }}>
-          Una HU cuenta el día en que se ejecutó su último caso pendiente (sin importar el resultado),
-          y se atribuye a quien ejecutó más casos de esa historia.
+          Las mismas historias de arriba, repartidas: cada una se atribuye a quien ejecutó más
+          casos de ella (si empatan, a quien la cerró), así que las líneas suman el total.
         </p>
         {husDia
           ? <LineasPersonas fechas={husDia.fechas} personas={husDia.personas} colorPersona={colorPersona} />
