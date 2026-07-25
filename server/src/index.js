@@ -7,6 +7,8 @@
 //   2) rechaza peticiones cuyo Host no sea local (anti DNS-rebinding),
 //   3) CORS limitado a los orígenes locales conocidos (una web externa no puede llamarla),
 //   4) valida todo lo que entra antes de tocar Azure.
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const az = require('./azure');
@@ -125,8 +127,21 @@ app.patch('/api/workitems/:id/state', h((req) => {
   return az.changeState(pedirId(req.params.id), state);
 }));
 
-// 404 para rutas desconocidas
-app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada: ' + req.path }));
+// Las rutas /api que no existan responden JSON (nunca la página).
+app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada: ' + req.path }));
+
+// ── La interfaz se sirve desde aquí mismo ──
+// Así el usuario final abre UNA sola dirección y corre UN solo proceso.
+// En desarrollo (npm run dev) esto no existe y Vite sirve la interfaz con proxy.
+const DIST = path.join(__dirname, '..', '..', 'web', 'dist');
+const HAY_INTERFAZ = fs.existsSync(path.join(DIST, 'index.html'));
+
+if (HAY_INTERFAZ) {
+  app.use(express.static(DIST, { index: 'index.html' }));
+  app.get('*', (req, res) => res.sendFile(path.join(DIST, 'index.html')));
+} else {
+  app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada: ' + req.path }));
+}
 
 // Último recurso (p. ej. CORS rechazado o JSON malformado)
 app.use((err, req, res, _next) => {
@@ -135,6 +150,8 @@ app.use((err, req, res, _next) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log('✔ API de Azure Mirador en http://localhost:' + PORT + '  (solo local)');
-  if (!az.hayConexion()) console.log('  ⓘ Sin configurar: abre la interfaz y completa los datos de Azure.');
+  const url = 'http://localhost:' + PORT;
+  console.log(new Date().toISOString() + '  Azure Mirador listo en ' + url + '  (solo local)');
+  if (!HAY_INTERFAZ) console.log('  ⓘ Solo API: la interfaz no está compilada (usa "npm run dev" en web/).');
+  if (!az.hayConexion()) console.log('  ⓘ Sin configurar: abre la app y completa los datos de Azure.');
 });

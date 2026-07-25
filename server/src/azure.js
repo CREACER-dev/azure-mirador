@@ -3,11 +3,14 @@
 // Todo pasa por la máquina del usuario: su PAT nunca sale de aquí.
 const fs = require('fs');
 const path_ = require('path');
-require('dotenv').config();
+
+// Ruta absoluta al .env: el servidor puede arrancarse desde cualquier carpeta
+// (el lanzador lo hace desde la raíz del proyecto), así que NO se puede depender
+// del directorio actual.
+const RUTA_ENV = path_.join(__dirname, '..', '.env');
+require('dotenv').config({ path: RUTA_ENV });
 
 const { cfg, CANDIDATOS_HISTORIA, CANDIDATOS_BUG, esCerrado, esRemovido, rxFase, rxConsecutivo } = require('./config');
-
-const RUTA_ENV = path_.join(__dirname, '..', '.env');
 
 // La conexión es recargable: la pantalla de Configuración puede cambiarla sin reiniciar.
 let ORG, PROJECT, PAT, AUTH, ORG_URL, PROJ_URL;

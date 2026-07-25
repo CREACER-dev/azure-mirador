@@ -12,8 +12,12 @@ Entra a **https://nodejs.org** y descarga el botón verde que dice **LTS**.
 Instálalo dándole *Siguiente* a todo.
 
 ### 2. Abre `INICIAR.bat`
-Doble clic. La primera vez tarda 1–2 minutos instalando cosas; después abre en
-segundos. Se abrirá solo en tu navegador.
+Doble clic. La primera vez tarda 1–2 minutos preparando todo; después abre en
+segundos. Se abre solo en tu navegador, en **http://localhost:3000**.
+
+> La ventanita negra que aparece **se cierra sola**. La aplicación queda corriendo
+> en segundo plano, **sin ninguna consola abierta**. Puedes seguir trabajando
+> normal.
 
 ### 3. Llena los 3 datos que te pide
 La app te muestra una pantalla pidiendo:
@@ -58,9 +62,18 @@ concreto en el código.
 | *"Autenticación fallida"* | El token venció o está mal copiado. Crea uno nuevo (⚙ → pega el nuevo) |
 | *"Azure HTTP 404"* | Revisa que el nombre del **proyecto** esté exacto |
 | No aparecen historias | Tu proyecto llama distinto a las historias. Ver *Ajustes avanzados* |
-| La página no abre | Espera 10 segundos y entra a **http://localhost:5173** |
+| La página no abre | Espera 10 segundos y entra a **http://localhost:3000** |
+| *"No arrancó"* | Abre el archivo `mirador.log`: ahí queda el detalle del error |
 
-**Para apagarlo:** cierra las ventanas negras de "Azure Mirador".
+## 🔌 Cómo apagarlo
+
+Doble clic en **`CERRAR.bat`**.
+
+No hace falta apagarlo cada vez: consume muy poco y así lo tienes listo. Si
+reinicias el computador, simplemente vuelve a abrir `INICIAR.bat`.
+
+> ¿Ya lo tenías abierto y das doble clic otra vez? No pasa nada: detecta que está
+> corriendo y solo te lleva al navegador.
 
 ---
 

@@ -5,6 +5,7 @@ consulta (y opcionalmente escritura) pero no pueden crear tableros dentro de Azu
 
 > 👉 **¿Solo quieres usarlo?** Lee **[GUIA.md](GUIA.md)** — son 3 pasos.
 > Doble clic en **`INICIAR.bat`** y la app te pide los datos en pantalla.
+> Corre en segundo plano, sin consolas abiertas; se apaga con **`CERRAR.bat`**.
 
 ---
 
@@ -21,13 +22,27 @@ consulta (y opcionalmente escritura) pero no pueden crear tableros dentro de Azu
 
 ```
 azure-mirador/
-  INICIAR.bat   Lanzador de un clic (instala, arranca y abre el navegador)
-  GUIA.md       Manual para quien solo va a usar la app
-  server/       Backend Node/Express (proxy + lógica Azure)   · puerto 3000
-  web/          Frontend React + Vite (dashboards)            · puerto 5173
+  INICIAR.bat         Lanzador de un clic (instala, compila, arranca oculto y abre el navegador)
+  CERRAR.bat          Apaga la aplicación
+  iniciar-oculto.vbs  Arranca el servidor sin ventana de consola (lo usa INICIAR.bat)
+  GUIA.md             Manual para quien solo va a usar la app
+  server/             Backend Node/Express (API + sirve la interfaz)  · puerto 3000
+  web/                Frontend React + Vite (dashboards)
 ```
 
-## Correr en modo desarrollo
+## Dos formas de correrlo
+
+**Producción (lo que usan los compañeros).** Un solo proceso en el puerto 3000: el
+backend sirve la interfaz compilada de `web/dist` además de la API. Sin consolas
+visibles; los mensajes van a `mirador.log`.
+
+```bash
+npm run build --prefix web   # genera web/dist (INICIAR.bat lo hace solo)
+node server/src/index.js     # http://localhost:3000
+```
+
+**Desarrollo.** Dos procesos, con recarga en caliente. Vite sirve la interfaz y
+hace de proxy de `/api` hacia el backend, así el navegador nunca cruza orígenes.
 
 ```bash
 cd server && npm install && npm start     # API en http://localhost:3000
