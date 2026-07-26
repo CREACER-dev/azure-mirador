@@ -101,13 +101,42 @@ nadie ve el de los demás, y en Azure queda registrado quién hizo cada cambio.
 
 ## ❓ Problemas frecuentes
 
+> 🩺 **Ante cualquier fallo, usa primero «Azure Mirador ▸ 🩺 Diagnóstico»**: comprueba
+> uno por uno los servicios de Google que necesita la app y te dice cuál falla.
+
 | Qué ves | Qué hacer |
 |---|---|
+| *"PERMISSION_DENIED"* al leer del almacenamiento | Casi siempre es tener **varias cuentas de Google abiertas**. Ver abajo 👇 |
 | *"SIN_CONFIGURAR"* | Falta conectar: **⚙ Configurar conexión** |
 | *"Autenticación fallida"* | El token venció o está mal copiado. Crea uno nuevo |
 | *"Azure no encontró…"* | Revisa que organización y proyecto estén escritos exacto |
 | *"Se superó el tiempo máximo de ejecución"* | El proyecto es muy grande. Baja `DIAS_SERIE` en `50_Actualizar` o quita algún Test Plan |
 | No aparecen historias | Tu proyecto llama distinto al tipo "historia". Ver abajo |
+
+### 🔑 Error «PERMISSION_DENIED» al guardar la configuración
+
+Apps Script guarda tu token en el almacenamiento de propiedades de Google, y ese
+servicio falla si hay **varias sesiones de Google abiertas** en el navegador.
+Prueba en este orden:
+
+1. **Una sola cuenta.** Abre una **ventana de incógnito**, entra únicamente con
+   tu cuenta corporativa y vuelve a intentar. *(Es la causa en la mayoría de casos.)*
+   Como alternativa permanente, usa un **perfil de Chrome** dedicado al trabajo.
+
+2. **Vuelve a autorizar.** En el editor de Apps Script, selecciona arriba la
+   función `diagnostico` y pulsa **▶ Ejecutar**. Acepta **todos** los permisos
+   que pida. Luego repite desde la hoja.
+
+3. **Declara los permisos explícitamente.** En el editor:
+   **⚙ Configuración del proyecto** → marca *«Mostrar el archivo de manifiesto
+   appsscript.json»*. Aparecerá ese archivo en la lista: reemplaza su contenido
+   por el de `appsscript.json` de esta carpeta, guarda y vuelve a ejecutar
+   `diagnostico` para que Google pida los permisos de nuevo.
+
+4. **Puede ser el administrador.** En cuentas corporativas, TI puede restringir
+   Apps Script o algunos permisos. Si el diagnóstico sigue fallando en el
+   almacenamiento con una sola cuenta y tras reautorizar, escríbeles pidiendo
+   habilitar Apps Script con los permisos de `appsscript.json`.
 
 ### Si tu equipo usa otra nomenclatura
 

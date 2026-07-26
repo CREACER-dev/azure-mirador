@@ -26,6 +26,7 @@ function onOpen() {
     .addSeparator()
     .addItem('⚙️  Configurar conexión', 'abrirConfiguracion')
     .addItem('🔍  Probar conexión', 'probarConexionMenu')
+    .addItem('🩺  Diagnóstico', 'diagnostico')
     .addSeparator()
     .addItem('🕗  Activar refresco diario', 'activarRefrescoDiario')
     .addItem('🛑  Desactivar refresco diario', 'desactivarRefrescoDiario')
@@ -104,6 +105,68 @@ function probarConexionMenu() {
       'Conectado como ' + r.usuario + '\nProyecto: ' + r.project, ui.ButtonSet.OK);
   } catch (e) {
     ui.alert('No se pudo conectar', String(e.message), ui.ButtonSet.OK);
+  }
+}
+
+// ── Diagnóstico ─────────────────────────────────────────────────────────────
+// Comprueba uno por uno los servicios de Google que necesita la app, para
+// saber exactamente cuál falla en vez de adivinar.
+
+function diagnostico() {
+  const lineas = [];
+  const probar = function (nombre, fn) {
+    try {
+      const r = fn();
+      lineas.push('✔ ' + nombre + (r ? ' → ' + r : ''));
+    } catch (e) {
+      lineas.push('✖ ' + nombre + ' → ' + (e && e.message ? e.message : e));
+    }
+  };
+
+  probar('Cuenta que ejecuta', function () {
+    return Session.getEffectiveUser().getEmail() || '(el navegador no la revela: suele indicar varias sesiones abiertas)';
+  });
+  probar('Zona horaria del script', function () { return Session.getScriptTimeZone(); });
+
+  probar('Almacenamiento de tus datos (UserProperties)', function () {
+    const p = PropertiesService.getUserProperties();
+    p.setProperty('_prueba_mirador', '1');
+    const v = p.getProperty('_prueba_mirador');
+    p.deleteProperty('_prueba_mirador');
+    if (v !== '1') throw new Error('escribió pero no leyó de vuelta');
+    return 'lectura y escritura correctas';
+  });
+
+  probar('Salida a internet (UrlFetchApp)', function () {
+    const r = UrlFetchApp.fetch('https://dev.azure.com/', { muteHttpExceptions: true });
+    return 'Azure DevOps responde HTTP ' + r.getResponseCode();
+  });
+
+  probar('Acceso a esta hoja', function () {
+    return '«' + SpreadsheetApp.getActiveSpreadsheet().getName() + '»';
+  });
+
+  probar('Disparadores (refresco diario)', function () {
+    return ScriptApp.getProjectTriggers().length + ' configurado(s)';
+  });
+
+  probar('Conexión con Azure guardada', function () {
+    const p = PropertiesService.getUserProperties();
+    const org = p.getProperty('AZDO_ORG');
+    const proj = p.getProperty('AZDO_PROJECT');
+    const pat = p.getProperty('AZDO_PAT');
+    if (!org || !proj || !pat) return 'todavía sin configurar';
+    return org + ' / ' + proj + '  (token guardado)';
+  });
+
+  const texto = lineas.join('\n\n') +
+    '\n\n— — —\nSi falla el ALMACENAMIENTO: cierra las demás cuentas de Google ' +
+    '(o usa una ventana de incógnito con solo la cuenta corporativa) y vuelve a intentar.';
+
+  try {
+    SpreadsheetApp.getUi().alert('Diagnóstico de Azure Mirador', texto, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    Logger.log(texto);
   }
 }
 
