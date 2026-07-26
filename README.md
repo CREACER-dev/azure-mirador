@@ -28,7 +28,22 @@ azure-mirador/
   GUIA.md             Manual para quien solo va a usar la app
   server/             Backend Node/Express (API + sirve la interfaz)  · puerto 3000
   web/                Frontend React + Vite (dashboards)
+  apps-script/        La misma lógica para Google Sheets (ver apps-script/LEEME.md)
 ```
+
+## Dos sabores
+
+| | App de escritorio | Google Sheets (`apps-script/`) |
+|---|---|---|
+| Instalación | Node.js + `INICIAR.bat` | Ninguna: se comparte el documento |
+| Refresco | ~8 s | 30 s – 2 min (límite de 6 min de Apps Script) |
+| Interacción | Gráficos y filtros a medida | Los de Sheets, + refresco diario automático |
+| Datos | Solo tu equipo | Pasan por los servidores de Google |
+
+La lógica de dominio (fases, estado QA, series por día, historias completadas)
+está portada una a una y **verificada comparando ambas salidas**: historias,
+bugs, distribución de estado QA, completadas por persona y casos ejecutados
+coinciden exactamente.
 
 ## Dos formas de correrlo
 

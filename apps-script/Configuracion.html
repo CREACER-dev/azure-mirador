@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px;
+         color: #1f232a; margin: 0; padding: 18px 20px; }
+  h2 { margin: 0 0 4px; font-size: 16px; }
+  p.sub { margin: 0 0 16px; color: #6b7280; font-size: 12px; }
+  label { display: block; margin-bottom: 14px; }
+  .lab { display: block; font-weight: 600; margin-bottom: 5px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 13px;
+          border: 1px solid #d0d5dd; border-radius: 7px; }
+  input:focus { outline: none; border-color: #5b46d6; box-shadow: 0 0 0 3px rgba(91,70,214,.15); }
+  .ayuda { display: block; margin-top: 5px; color: #6b7280; font-size: 11px; line-height: 1.5; }
+  code { background: #f2f3f5; padding: 1px 4px; border-radius: 4px; }
+  .acciones { display: flex; gap: 8px; margin-top: 6px; }
+  button { font: inherit; font-size: 13px; padding: 9px 16px; border-radius: 7px; cursor: pointer;
+           border: 1px solid #d0d5dd; background: #fff; }
+  button.primario { background: #5b46d6; color: #fff; border-color: transparent; font-weight: 600; }
+  button:disabled { opacity: .6; cursor: default; }
+  #msg { margin-top: 14px; padding: 10px 12px; border-radius: 7px; font-size: 12px; display: none; line-height: 1.5; }
+  #msg.ok { display: block; background: #e7f6e7; border: 1px solid #b6e0b6; }
+  #msg.error { display: block; background: #fdeaea; border: 1px solid #f3bcbc; }
+  .nota { margin-top: 16px; padding-top: 13px; border-top: 1px solid #e5e7eb;
+          color: #6b7280; font-size: 11px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <h2>Conexión con Azure DevOps</h2>
+  <p class="sub">Son 3 datos y se hace una sola vez. Tu token queda guardado solo para ti.</p>
+
+  <label>
+    <span class="lab">1 · Organización</span>
+    <input id="org" placeholder="Ej: mi-organizacion" autofocus>
+    <span class="ayuda">Está en la dirección de Azure: <code>dev.azure.com/<b>ESTO</b>/MiProyecto</code></span>
+  </label>
+
+  <label>
+    <span class="lab">2 · Proyecto</span>
+    <input id="project" placeholder="Ej: Mi Proyecto">
+    <span class="ayuda">El nombre exacto, tal cual aparece en Azure (con espacios y mayúsculas).</span>
+  </label>
+
+  <label>
+    <span class="lab">3 · Token personal (PAT)</span>
+    <input id="pat" type="password" placeholder="Pega aquí tu token">
+    <span class="ayuda">
+      ¿No tienes uno? En Azure: <b>⚙ User settings ▸ Personal access tokens ▸ New Token</b>.
+      Marca <b>Work Items (Read &amp; Write)</b> y <b>Test Management (Read)</b>.
+    </span>
+  </label>
+
+  <div class="acciones">
+    <button class="primario" id="btn" onclick="guardar()">Conectar y guardar</button>
+    <button onclick="google.script.host.close()">Cancelar</button>
+  </div>
+
+  <div id="msg"></div>
+
+  <p class="nota">
+    🔒 El token se guarda en tus propiedades de usuario de este script: aunque la hoja esté
+    compartida, tus compañeros no lo ven — cada quien pone el suyo.
+  </p>
+
+<script>
+  // Precargar lo que ya esté guardado
+  google.script.run.withSuccessHandler(function (c) {
+    document.getElementById('org').value = c.org || '';
+    document.getElementById('project').value = c.project || '';
+    if (c.patPuesto) {
+      document.getElementById('pat').placeholder = '•••••••• (ya guardado — déjalo vacío para conservarlo)';
+    }
+  }).leerConfiguracion();
+
+  function mostrar(tipo, texto) {
+    var m = document.getElementById('msg');
+    m.className = tipo;
+    m.textContent = texto;
+  }
+
+  function guardar() {
+    var btn = document.getElementById('btn');
+    btn.disabled = true;
+    btn.textContent = 'Conectando…';
+    mostrar('', '');
+    google.script.run
+      .withSuccessHandler(function (r) {
+        mostrar('ok', '✔ Conectado como ' + r.usuario + ' · ' + r.project);
+        btn.textContent = 'Conectar y guardar';
+        setTimeout(function () { google.script.host.close(); }, 1200);
+      })
+      .withFailureHandler(function (e) {
+        mostrar('error', e.message || String(e));
+        btn.disabled = false;
+        btn.textContent = 'Conectar y guardar';
+      })
+      .guardarConfiguracion({
+        org: document.getElementById('org').value,
+        project: document.getElementById('project').value,
+        pat: document.getElementById('pat').value
+      });
+  }
+</script>
+</body>
+</html>
