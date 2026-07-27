@@ -118,6 +118,7 @@ app.get('/api/hus-completadas', h((req) => az.husCompletadasPorDia(pedirEntero(r
 app.get('/api/bugs-resueltos', h((req) => az.bugsResueltosPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 
 app.get('/api/bugs/ciclos', h(() => az.ciclosDeVida()));
+app.get('/api/regresiones', h((req) => az.regresionesPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 
 app.get('/api/ejecuciones/dia', h((req) => {
   const f = texto(req.query.fecha, 10);

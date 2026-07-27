@@ -926,7 +926,7 @@ function _vidaDeBug(id, updates) {
   const v = {
     id, creado: null, creadoPor: null, aDev: null, enDesarrollo: null,
     resuelto: null, resueltoPor: null, cerrado: null, cerradoPor: null,
-    estadoActual: null, devoluciones: 0, resoluciones: [], hitos: [],
+    estadoActual: null, devoluciones: 0, resoluciones: [], regresiones: [], hitos: [],
   };
 
   updates.forEach((u) => {
@@ -950,8 +950,19 @@ function _vidaDeBug(id, updates) {
     const st = f['System.State'];
     if (st && st.newValue) {
       const estado = String(st.newValue);
+      const anterior = String(st.oldValue || '');
       v.estadoActual = estado;
       v.hitos.push({ tipo: 'estado', texto: estado, cuando, quien });
+
+      // Regresión: QA revisa lo que el desarrollador dejó resuelto y decide.
+      // Solo cuenta si VIENE de «Resuelto por DEV»; cerrar un bug que nunca se
+      // arregló (duplicado, no aplica) no es trabajo de verificación.
+      if (RX_RESUELTO_DEV.test(anterior) && (esCerrado(estado) || RX_DEVUELTO.test(estado))) {
+        v.regresiones.push({
+          cuando, quien,
+          resultado: RX_DEVUELTO.test(estado) ? 'devuelto' : 'aprobado',
+        });
+      }
       if (RX_EN_DESARROLLO.test(estado) && !v.enDesarrollo) v.enDesarrollo = cuando;
       if (RX_RESUELTO_DEV.test(estado)) {
         if (!v.resuelto) { v.resuelto = cuando; v.resueltoPor = quien; }
@@ -990,6 +1001,37 @@ function _mediana(xs) {
   if (!a.length) return null;
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : Math.round(((a[m - 1] + a[m]) / 2) * 10) / 10;
+}
+
+// ── SERIE TEMPORAL: regresiones por día y persona ──
+// Es el trabajo de QA sobre lo que desarrollo dejó resuelto: revisar y decidir
+// si se aprueba (Cerrado) o se devuelve.
+const _regCache = { at: 0, key: '', data: null };
+const _enVueloReg = { p: null };
+
+function regresionesPorDia(dias = 60) {
+  const key = String(dias);
+  if (_regCache.data && _regCache.key === key && Date.now() - _regCache.at < 60000) {
+    return Promise.resolve(_regCache.data);
+  }
+  return _unaVez(_enVueloReg, () => _regresionesPorDia(dias));
+}
+
+async function _regresionesPorDia(dias) {
+  const hist = await historialBugs();
+  const eventos = [];
+  Object.values(hist).forEach((v) => {
+    v.regresiones.forEach((r) => {
+      const fecha = _diaLocal(r.cuando);
+      if (r.quien && fecha) eventos.push({ id: v.id, fecha, persona: r.quien, resultado: r.resultado });
+    });
+  });
+
+  const data = _serieDeEventos(eventos, dias);
+  data.aprobadas = data.eventos.filter((e) => e.resultado === 'aprobado').length;
+  data.devueltas = data.eventos.filter((e) => e.resultado === 'devuelto').length;
+  _regCache.data = data; _regCache.key = String(dias); _regCache.at = Date.now();
+  return data;
 }
 
 // Tiempos del ciclo de vida: por bug, medianas del equipo, comparación por
@@ -1087,6 +1129,7 @@ function _invalidarDerivados() {
   _ptsCache.at = 0; _ptsCache.data = null;
   _devCache.at = 0; _devCache.key = ''; _devCache.data = null;
   _histCache.at = 0; _histCache.data = null;
+  _regCache.at = 0; _regCache.key = ''; _regCache.data = null;
 }
 
 // Al cambiar de proyecto/organización hay que botar TODO lo cacheado.
@@ -1101,7 +1144,7 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
-  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia,
+  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia, regresionesPorDia,
   casosPorOutcome, ejecucionesDelDia, ciclosDeVida, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
   setResponsableQa, setResponsableQaVarios,

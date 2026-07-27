@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers,
          getEjecuciones, getHusCompletadas, getBugsResueltos, getCasos,
-         getEjecucionesDia, getCiclos } from '../api.js';
+         getEjecucionesDia, getCiclos, getRegresiones } from '../api.js';
 import { duracion, colorDuracion } from '../lib/tiempo.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
@@ -44,10 +44,11 @@ export default function Resumen() {
   const [husDia, setHusDia] = useState(null); // 2a fase: HUs completadas por día
   const [devDia, setDevDia] = useState(null); // 2a fase: bugs resueltos por dev
   const [ciclos, setCiclos] = useState(null); // 2a fase: tiempos del ciclo de vida
+  const [regres, setRegres] = useState(null); // 2a fase: regresiones por día
   const [err, setErr] = useState(null);
 
   const load = () => {
-    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null); setDevDia(null); setCiclos(null);
+    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null); setDevDia(null); setCiclos(null); setRegres(null);
     Promise.all([getSummary(), getPhases(), getUserStories(), getBugs(), getMembers()])
       .then(([s, p, hus, bugs, members]) => setData({ s, p, hus, bugs, members }))
       .catch((e) => setErr(e.message));
@@ -56,6 +57,7 @@ export default function Resumen() {
     getHusCompletadas(60).then(setHusDia).catch(() => setHusDia({ fechas: [], personas: [], total: 0 }));
     getBugsResueltos(60).then(setDevDia).catch(() => setDevDia({ fechas: [], personas: [], total: 0 }));
     getCiclos().then(setCiclos).catch(() => setCiclos(null));
+    getRegresiones(60).then(setRegres).catch(() => setRegres({ fechas: [], personas: [], total: 0 }));
   };
   useEffect(load, []);
 
@@ -254,6 +256,28 @@ export default function Resumen() {
     });
   }
 
+  // Detalle de las regresiones de una persona en un día, con el resultado de cada una.
+  function abrirRegresiones(fecha, persona) {
+    const evs = (regres.eventos || []).filter((e) => e.fecha === fecha && e.persona === persona);
+    const porId = {};
+    evs.forEach((e) => { porId[e.id] = e.resultado; });
+    const cols = [
+      { label: 'Título', celda: (f) => f.titulo },
+      { label: 'Resultado de la revisión', ancho: 180, celda: (f) => (
+        porId[f.id] === 'devuelto'
+          ? <span className="estado con-color" style={{ '--cc': 'var(--err)' }}><i className="chip-dot" />Devuelto al dev</span>
+          : <span className="estado con-color" style={{ '--cc': 'var(--ok)' }}><i className="chip-dot" />Aprobado</span>) },
+      { label: 'Estado actual', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} /> },
+    ];
+    setLista({
+      titulo: `Regresiones · ${persona}`,
+      subtituloFijo: fechaLarga(fecha),
+      color: colorPersona(persona),
+      columnas: cols,
+      filas: data.bugs.filter((b) => porId[b.id] !== undefined),
+    });
+  }
+
   // Los casos de prueba se piden al servidor: no están cargados en la vista.
   async function abrirCasos(label) {
     const clave = Object.keys(OUTCOME).find((k) => OUTCOME[k].label === label) ||
@@ -387,6 +411,27 @@ export default function Resumen() {
           ? <BarrasApiladas fechas={devDia.fechas} personas={devDia.personas}
               colorPersona={colorPersona} unidad="bugs resueltos"
               onSegmento={(f, p) => abrirDiaEventos(f, p, devDia.eventos, data.bugs, COLS_BUGS_TIEMPO, 'Bugs resueltos')} />
+          : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Leyendo el historial de los bugs…</span></div>}
+      </section>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <h2>Regresiones por día · QA</h2>
+          {regres ? (
+            <span className="card-sub">
+              {regres.total} revisadas · {regres.aprobadas} aprobadas · {regres.devueltas} devueltas
+            </span>
+          ) : null}
+        </div>
+        <p className="muted" style={{ marginTop: -6, marginBottom: 14, fontSize: 12, lineHeight: 1.55 }}>
+          Cuenta cada vez que alguien revisa un bug que el desarrollador dejó en <b>«Resuelto por DEV»</b> y
+          decide: lo <b>aprueba</b> (Cerrado) o lo <b>devuelve</b>. Cerrar un bug que nunca se arregló
+          (duplicado, no aplica) no cuenta como regresión.
+        </p>
+        {regres
+          ? <BarrasApiladas fechas={regres.fechas} personas={regres.personas}
+              colorPersona={colorPersona} unidad="regresiones"
+              onSegmento={(f, p) => abrirRegresiones(f, p)} />
           : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Leyendo el historial de los bugs…</span></div>}
       </section>
 
