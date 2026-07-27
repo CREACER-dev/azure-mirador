@@ -696,19 +696,22 @@ async function _husCompletadasPorDia(dias) {
     eventos.push({ hu: Number(hu), fecha, persona });
   });
 
-  if (!eventos.length) {
-    const vacio = { fechas: [], personas: [], total: 0, dias: 0 };
-    _husCache.data = vacio; _husCache.key = String(dias); _husCache.at = Date.now();
-    return vacio;
-  }
+  const data = _serieDeEventos(eventos, dias);
+  _husCache.data = data; _husCache.key = String(dias); _husCache.at = Date.now();
+  return data;
+}
 
-  // Rango de fechas (mismo criterio que las ejecuciones por día).
-  const dias_ = eventos.map((e) => e.fecha).sort();
+// Convierte una lista de eventos { fecha, persona } en la serie diaria por
+// persona que consumen las gráficas. Rellena los días sin actividad con 0.
+function _serieDeEventos(eventos, dias) {
+  if (!eventos.length) return { fechas: [], personas: [], total: 0, dias: 0 };
+
+  const ordenadas = eventos.map((e) => e.fecha).sort();
   const hoy = new Date();
   const desdeLimite = new Date(hoy); desdeLimite.setDate(desdeLimite.getDate() - dias);
-  const primero = new Date(dias_[0] + 'T12:00:00');
+  const primero = new Date(ordenadas[0] + 'T12:00:00');
   const inicio = primero > desdeLimite ? primero : desdeLimite;
-  const ultimo = new Date(dias_[dias_.length - 1] + 'T12:00:00');
+  const ultimo = new Date(ordenadas[ordenadas.length - 1] + 'T12:00:00');
   const fin = ultimo > hoy ? ultimo : hoy;
 
   const fechas = [];
@@ -728,12 +731,54 @@ async function _husCompletadasPorDia(dias) {
     .filter((p) => p.total > 0)
     .sort((a, b) => b.total - a.total);
 
-  const data = {
+  return {
     fechas, personas,
     total: personas.reduce((s, p) => s + p.total, 0),
     dias: fechas.length,
   };
-  _husCache.data = data; _husCache.key = String(dias); _husCache.at = Date.now();
+}
+
+// ── SERIE TEMPORAL: bugs resueltos por DEV, por día y persona ──
+// Se lee el HISTORIAL de cada bug y se cuenta cada vez que alguien lo pasó a
+// «Resuelto por DEV». Detalles que importan:
+//   · La comparación es insensible a mayúsculas: en el historial conviven
+//     «Resuelto por DEV» y «Resuelto por Dev» (el estado se renombró y las
+//     revisiones viejas conservan el nombre anterior).
+//   · Se cuentan EVENTOS, no bugs únicos: si un bug se devuelve y se vuelve a
+//     resolver, es trabajo hecho dos veces.
+const RX_RESUELTO_DEV = /resuelto\s+por\s+dev/i;
+const _devCache = { at: 0, key: '', data: null };
+const _enVueloDev = { p: null };
+
+function bugsResueltosPorDia(dias = 60) {
+  const key = String(dias);
+  if (_devCache.data && _devCache.key === key && Date.now() - _devCache.at < 60000) {
+    return Promise.resolve(_devCache.data);
+  }
+  return _unaVez(_enVueloDev, () => _bugsResueltosPorDia(dias));
+}
+
+async function _bugsResueltosPorDia(dias) {
+  const ids = await wiqlIds("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='" + wq(PROJECT) +
+    "' AND [System.WorkItemType]='" + (await tipos()).bug + "'");
+
+  const eventos = [];
+  await _chunkForEach(ids, 25, async (id) => {
+    const j = await api('/_apis/wit/workItems/' + id + '/updates', { scope: 'org' });
+    (j.value || []).forEach((u) => {
+      const f = u.fields || {};
+      const st = f['System.State'];
+      if (!st || !RX_RESUELTO_DEV.test(String(st.newValue || ''))) return;
+      const quien = u.revisedBy && (u.revisedBy.displayName || u.revisedBy.uniqueName);
+      const cuando = (f['System.ChangedDate'] && f['System.ChangedDate'].newValue) || u.revisedDate;
+      const fecha = _diaLocal(cuando);
+      if (!quien || !fecha) return;
+      eventos.push({ id, fecha, persona: quien });
+    });
+  });
+
+  const data = _serieDeEventos(eventos, dias);
+  _devCache.data = data; _devCache.key = String(dias); _devCache.at = Date.now();
   return data;
 }
 
@@ -743,6 +788,7 @@ function _invalidarDerivados() {
   _ejecCache.at = 0; _ejecCache.key = ''; _ejecCache.data = null;
   _husCache.at = 0; _husCache.key = ''; _husCache.data = null;
   _ptsCache.at = 0; _ptsCache.data = null;
+  _devCache.at = 0; _devCache.key = ''; _devCache.data = null;
 }
 
 // Al cambiar de proyecto/organización hay que botar TODO lo cacheado.
@@ -757,7 +803,7 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
-  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, tipos,
+  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

@@ -115,6 +115,7 @@ app.get('/api/workitems/:id/bug-detalle', h((req) => az.bugDetalle(pedirId(req.p
 app.get('/api/qa-status', h(() => az.qaStatuses()));
 app.get('/api/ejecuciones', h((req) => az.ejecucionesPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 app.get('/api/hus-completadas', h((req) => az.husCompletadasPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
+app.get('/api/bugs-resueltos', h((req) => az.bugsResueltosPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 
 // ── Escritura (requiere PAT con permisos de escritura) ──
 app.patch('/api/workitems/:id/assign', h((req) => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers, getEjecuciones, getHusCompletadas } from '../api.js';
+import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers,
+         getEjecuciones, getHusCompletadas, getBugsResueltos } from '../api.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
@@ -35,16 +36,18 @@ export default function Resumen() {
   const [qa, setQa] = useState(null); // 2a fase: estado QA (más lento)
   const [ejec, setEjec] = useState(null); // 2a fase: ejecuciones por día
   const [husDia, setHusDia] = useState(null); // 2a fase: HUs completadas por día
+  const [devDia, setDevDia] = useState(null); // 2a fase: bugs resueltos por dev
   const [err, setErr] = useState(null);
 
   const load = () => {
-    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null);
+    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null); setDevDia(null);
     Promise.all([getSummary(), getPhases(), getUserStories(), getBugs(), getMembers()])
       .then(([s, p, hus, bugs, members]) => setData({ s, p, hus, bugs, members }))
       .catch((e) => setErr(e.message));
     getQaStatus().then(setQa).catch(() => setQa({}));
     getEjecuciones(60).then(setEjec).catch(() => setEjec({ serie: [], total: 0 }));
     getHusCompletadas(60).then(setHusDia).catch(() => setHusDia({ fechas: [], personas: [], total: 0 }));
+    getBugsResueltos(60).then(setDevDia).catch(() => setDevDia({ fechas: [], personas: [], total: 0 }));
   };
   useEffect(load, []);
 
@@ -218,6 +221,25 @@ export default function Resumen() {
           ? <BarrasApiladas fechas={husDia.fechas} personas={husDia.personas}
               colorPersona={colorPersona} unidad="historias completadas" />
           : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
+      </section>
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <h2>Bugs resueltos por día · desarrollo</h2>
+          {devDia ? (
+            <span className="card-sub">
+              {devDia.total} resueltos · {devDia.personas.length} persona{devDia.personas.length === 1 ? '' : 's'}
+            </span>
+          ) : null}
+        </div>
+        <p className="muted" style={{ marginTop: -6, marginBottom: 14, fontSize: 12, lineHeight: 1.55 }}>
+          Cuenta el día en que el bug pasó a <b>«Resuelto por DEV»</b>. Si un bug se devuelve y se
+          vuelve a resolver, cuenta cada vez: es trabajo hecho de nuevo.
+        </p>
+        {devDia
+          ? <BarrasApiladas fechas={devDia.fechas} personas={devDia.personas}
+              colorPersona={colorPersona} unidad="bugs resueltos" />
+          : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Leyendo el historial de los bugs…</span></div>}
       </section>
 
       {/* Col. izquierda: Historias · Col. derecha: Bugs (2 filas: estado / responsable) */}
