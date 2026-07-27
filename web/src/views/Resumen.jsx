@@ -10,6 +10,8 @@ import Loader from '../components/Loader.jsx';
 import { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
 import { colorEstadoBug } from '../components/EstadoBug.jsx';
 import { paletaPersonas } from '../components/Persona.jsx';
+import Panel from '../components/Panel.jsx';
+import Chip from '../components/Chip.jsx';
 import { OUTCOME, ORDEN_OUTCOME, COLOR_SIN_PLAN } from '../components/Outcome.jsx';
 
 const SIN_ASIGNAR = 'Sin asignar';
@@ -99,6 +101,32 @@ export default function Resumen() {
     ],
   })) : []), [ejec]);
 
+  // Cobertura de ejecución: una historia está "ejecutada" cuando TODOS sus casos
+  // tienen un resultado (Passed, Failed, Blocked o N/A). Si a alguno le falta
+  // ejecutarse —o quedó a medias— la historia todavía no cuenta.
+  // Las que no tienen casos se muestran aparte: no es lo mismo "falta probarla"
+  // que "no hay nada que probar".
+  const cobertura = useMemo(() => {
+    if (!qa) return null;
+    let ejecutadas = 0, parciales = 0, sinCasos = 0;
+    Object.values(qa).forEach((x) => {
+      const c = x.casos || {};
+      if (!c.total) { sinCasos++; return; }
+      const conResultado = (c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0);
+      if (conResultado === c.total) ejecutadas++; else parciales++;
+    });
+    const total = ejecutadas + parciales + sinCasos;
+    return {
+      ejecutadas, parciales, sinCasos, total,
+      pct: total ? Math.round((ejecutadas / total) * 100) : 0,
+      segmentos: [
+        { label: 'Ejecutadas', valor: ejecutadas, color: '#0ca30c' },
+        { label: 'Les falta algún caso', valor: parciales, color: '#8a94a6' },
+        { label: 'Sin casos de prueba', valor: sinCasos, color: '#b6bac0' },
+      ].filter((s) => s.valor > 0),
+    };
+  }, [qa]);
+
   const husResp = useMemo(() => (data ? porResponsable(data.hus, colorPersona) : []), [data, colorPersona]);
   const bugsResp = useMemo(() => (data ? porResponsable(data.bugs, colorPersona) : []), [data, colorPersona]);
 
@@ -125,6 +153,22 @@ export default function Resumen() {
         <div className="kpi-col">
           <Kpi label="Work items" value={s.total} />
           <Kpi label="Test Plans (Fases)" value={s.porTipo['Test Plan'] || 0} />
+
+          {cobertura && (
+            <Panel
+              titulo="Historias ejecutadas"
+              valor={cobertura.ejecutadas}
+              sub={`de ${cobertura.total} historias`}
+              sub2={`${cobertura.pct}% con todos sus casos ejecutados`}
+              segmentos={cobertura.segmentos}
+            >
+              <div className="chips">
+                {cobertura.segmentos.map((s2) => (
+                  <Chip key={s2.label} label={s2.label} valor={s2.valor} color={s2.color} />
+                ))}
+              </div>
+            </Panel>
+          )}
         </div>
 
         <section className="card">
