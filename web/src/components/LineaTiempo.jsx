@@ -3,7 +3,8 @@ import { useAncho, techo, diaMes as dm, fechaLarga, PAD } from '../lib/chart.js'
 
 // Serie temporal de una sola métrica: línea + área, con crosshair y tooltip.
 // serie: [{ fecha:'YYYY-MM-DD', valor, detalle?: [{ label, valor, color }] }]
-export default function LineaTiempo({ serie, unidadSingular = '', unidadPlural = '', alto = 250 }) {
+export default function LineaTiempo({ serie, unidadSingular = '', unidadPlural = '', alto = 250, onPunto }) {
+  const clicable = typeof onPunto === 'function';
   const ref = useRef(null);
   const ancho = useAncho(ref);
   const [hover, setHover] = useState(null);
@@ -41,6 +42,12 @@ export default function LineaTiempo({ serie, unidadSingular = '', unidadPlural =
             setHover(Math.min(n - 1, Math.max(0, i)));
           }}
           onMouseLeave={() => setHover(null)}
+          onClick={() => {
+            if (!clicable || hover === null) return;
+            const d = serie[hover];
+            if (d && d.valor > 0) onPunto(d.fecha);
+          }}
+          style={clicable ? { cursor: 'pointer' } : undefined}
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -81,6 +88,7 @@ export default function LineaTiempo({ serie, unidadSingular = '', unidadPlural =
           <span className="lt-tip-v">
             {act.valor} {act.valor === 1 ? unidadSingular : unidadPlural}
           </span>
+          {clicable && act.valor > 0 && <span className="donut-tip-c">Clic para ver el listado</span>}
           {act.valor > 0 && act.detalle && act.detalle.length > 0 && (
             <span className="lt-tip-d">
               {act.detalle.map((d, k) => (

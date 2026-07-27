@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers,
-         getEjecuciones, getHusCompletadas, getBugsResueltos, getCasos } from '../api.js';
+         getEjecuciones, getHusCompletadas, getBugsResueltos, getCasos,
+         getEjecucionesDia } from '../api.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
@@ -195,6 +196,45 @@ export default function Resumen() {
     });
   }
 
+  const fechaLarga = (f) => new Date(f + 'T12:00:00')
+    .toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  // ── Detalle de un día en las líneas de tiempo ──
+  const COLS_CASOS_DIA = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome} texto={f.resultado} /> },
+    { label: 'Ejecutado por', ancho: 200, celda: (f) => (
+      <Persona nombre={f.ejecutadoPor || null}
+        color={f.ejecutadoPor ? colorPersona(f.ejecutadoPor) : null} corto />) },
+  ];
+
+  async function abrirDiaEjecuciones(fecha) {
+    setLista({
+      titulo: `Casos ejecutados · ${fechaLarga(fecha)}`,
+      color: 'var(--accent)', columnas: COLS_CASOS_DIA, filas: [], cargando: true,
+    });
+    try {
+      const filas = await getEjecucionesDia(fecha);
+      setLista((prev) => (prev ? { ...prev, filas, cargando: false } : prev));
+    } catch (e) {
+      setLista((prev) => (prev ? { ...prev, filas: [], cargando: false } : prev));
+    }
+  }
+
+  // Las dos gráficas de barras traen sus eventos, así que el detalle es inmediato.
+  function abrirDiaEventos(fecha, persona, eventos, fuente, columnas, tituloBase) {
+    const ids = new Set((eventos || [])
+      .filter((e) => e.fecha === fecha && e.persona === persona)
+      .map((e) => e.id));
+    setLista({
+      titulo: `${tituloBase} · ${persona}`,
+      subtituloFijo: fechaLarga(fecha),
+      color: colorPersona(persona),
+      columnas,
+      filas: fuente.filter((x) => ids.has(x.id)),
+    });
+  }
+
   // Los casos de prueba se piden al servidor: no están cargados en la vista.
   async function abrirCasos(label) {
     const clave = Object.keys(OUTCOME).find((k) => OUTCOME[k].label === label) ||
@@ -272,7 +312,8 @@ export default function Resumen() {
           ) : null}
         </div>
         {ejec
-          ? <LineaTiempo serie={serieEjec} unidadSingular="caso ejecutado" unidadPlural="casos ejecutados" />
+          ? <LineaTiempo serie={serieEjec} unidadSingular="caso ejecutado" unidadPlural="casos ejecutados"
+              onPunto={abrirDiaEjecuciones} />
           : <div className="loader" style={{ padding: '78px 0' }}><div className="spinner" /><span>Cargando ejecuciones…</span></div>}
       </section>
 
@@ -305,7 +346,8 @@ export default function Resumen() {
         </p>
         {husDia
           ? <BarrasApiladas fechas={husDia.fechas} personas={husDia.personas}
-              colorPersona={colorPersona} unidad="historias completadas" />
+              colorPersona={colorPersona} unidad="historias completadas"
+              onSegmento={(f, p) => abrirDiaEventos(f, p, husDia.eventos, data.hus, COLS_HUS, 'Historias completadas')} />
           : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Calculando historias completadas…</span></div>}
       </section>
 
@@ -324,7 +366,8 @@ export default function Resumen() {
         </p>
         {devDia
           ? <BarrasApiladas fechas={devDia.fechas} personas={devDia.personas}
-              colorPersona={colorPersona} unidad="bugs resueltos" />
+              colorPersona={colorPersona} unidad="bugs resueltos"
+              onSegmento={(f, p) => abrirDiaEventos(f, p, devDia.eventos, data.bugs, COLS_BUGS, 'Bugs resueltos')} />
           : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Leyendo el historial de los bugs…</span></div>}
       </section>
 
@@ -371,7 +414,9 @@ export default function Resumen() {
       {lista && (
         <ListaDetalle
           titulo={lista.titulo}
-          subtitulo={lista.cargando ? null : `${(lista.filas || []).length} elemento${(lista.filas || []).length === 1 ? '' : 's'}`}
+          subtitulo={lista.cargando ? null
+            : [lista.subtituloFijo, `${(lista.filas || []).length} elemento${(lista.filas || []).length === 1 ? '' : 's'}`]
+                .filter(Boolean).join(' · ')}
           color={lista.color}
           columnas={lista.columnas}
           filas={lista.filas}

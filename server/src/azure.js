@@ -485,6 +485,7 @@ async function _ejecucionesPorDia(dias) {
   const key = String(dias);
   const porDia = {};
   const porPersona = {}; // nombre -> { fecha: nEjecutados }
+  const runsPorDia = {}; // fecha -> [idRun] · para poder abrir el detalle del día
   for (let skip = 0; skip < 5000; skip += 200) {
     const p = await api('/_apis/test/runs?$top=200&$skip=' + skip + '&includeRunDetails=true');
     const arr = p.value || [];
@@ -492,7 +493,10 @@ async function _ejecucionesPorDia(dias) {
     arr.forEach((run) => {
       const f = _diaLocal(run.completedDate || run.startedDate);
       if (!f) return;
-      const n = run.totalTests || 0;
+      // OJO: totalTests incluye los casos que quedaron SIN ejecutar dentro del
+      // run (incompleteTests). Contarlos infla la cifra, así que se restan.
+      // Azure cumple: totalTests = passed + unanalyzed + notApplicable + incomplete.
+      const n = Math.max(0, (run.totalTests || 0) - (run.incompleteTests || 0));
       const d = porDia[f] || (porDia[f] = { ejec: 0, passed: 0 });
       d.ejec += n;
       d.passed += run.passedTests || 0;
@@ -501,6 +505,7 @@ async function _ejecucionesPorDia(dias) {
         const pp = porPersona[quien] || (porPersona[quien] = {});
         pp[f] = (pp[f] || 0) + n;
       }
+      if (n) (runsPorDia[f] = runsPorDia[f] || []).push(run.id);
     });
     if (arr.length < 200) break;
   }
@@ -536,7 +541,35 @@ async function _ejecucionesPorDia(dias) {
 
   const data = { serie, fechas, personas, total: serie.reduce((s, x) => s + x.ejec, 0), dias: serie.length };
   _ejecCache.data = data; _ejecCache.key = key; _ejecCache.at = Date.now();
+  _ejecCache.runs = runsPorDia; // se guarda aparte: no viaja al navegador
   return data;
+}
+
+// Casos de prueba ejecutados un día concreto. Alimenta el detalle al hacer clic
+// en un punto de la gráfica «Casos de prueba ejecutados por día».
+async function ejecucionesDelDia(fecha) {
+  await ejecucionesPorDia(60); // asegura que la caché de runs esté lista
+  const ids = (_ejecCache.runs || {})[fecha] || [];
+  const salida = [];
+  await _chunkForEach(ids, 25, async (runId) => {
+    const r = await api('/_apis/test/Runs/' + runId + '/results');
+    (r.value || []).forEach((x) => {
+      const outcome = String(x.outcome || '').toLowerCase();
+      // Se omiten los que quedaron sin ejecutar, para que el listado cuadre
+      // exactamente con el número que muestra la gráfica.
+      if (!outcome || outcome === 'unspecified' || outcome === 'none') return;
+      salida.push({
+        id: Number(x.testCase && x.testCase.id) || null,
+        titulo: x.testCaseTitle || (x.testCase && x.testCase.name) || '',
+        outcome: outcome === 'notapplicable' ? 'na' : (outcome || 'none'),
+        resultado: OUTCOME_ES[outcome] || x.outcome || 'Sin ejecutar',
+        ejecutadoPor: x.runBy ? x.runBy.displayName : null,
+        fecha: x.completedDate || null,
+      });
+    });
+  });
+  salida.sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+  return salida;
 }
 
 // ── ESTADO QA calculado (por ejecuciones de casos de prueba + bugs) ──
@@ -695,7 +728,7 @@ async function _husCompletadasPorDia(dias) {
     });
     if (!persona) return;
 
-    eventos.push({ hu: Number(hu), fecha, persona });
+    eventos.push({ id: Number(hu), fecha, persona });
   });
 
   const data = _serieDeEventos(eventos, dias);
@@ -706,7 +739,7 @@ async function _husCompletadasPorDia(dias) {
 // Convierte una lista de eventos { fecha, persona } en la serie diaria por
 // persona que consumen las gráficas. Rellena los días sin actividad con 0.
 function _serieDeEventos(eventos, dias) {
-  if (!eventos.length) return { fechas: [], personas: [], total: 0, dias: 0 };
+  if (!eventos.length) return { fechas: [], personas: [], eventos: [], total: 0, dias: 0 };
 
   const ordenadas = eventos.map((e) => e.fecha).sort();
   const hoy = new Date();
@@ -735,6 +768,9 @@ function _serieDeEventos(eventos, dias) {
 
   return {
     fechas, personas,
+    // Los eventos viajan al navegador para poder abrir el detalle de un día sin
+    // volver a preguntar: son pocos (un par de cientos como mucho).
+    eventos: eventos.filter((e) => e.fecha in idx),
     total: personas.reduce((s, p) => s + p.total, 0),
     dias: fechas.length,
   };
@@ -823,7 +859,7 @@ async function _bugsResueltosPorDia(dias) {
   });
 
   const data = _serieDeEventos(eventos, dias);
-  _devCache.data = data; _devCache.key = String(dias); _devCache.at = Date.now();
+  _devCache.data = data; _devCache.key = String(dias); _devCache.key = String(dias); _devCache.at = Date.now();
   return data;
 }
 
@@ -849,7 +885,7 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
   qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia,
-  casosPorOutcome, tipos,
+  casosPorOutcome, ejecucionesDelDia, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

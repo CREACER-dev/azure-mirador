@@ -5,7 +5,8 @@ import { useAncho, techo, diaMes as dm, fechaLarga, PAD } from '../lib/chart.js'
 // segmentos muestran quién aportó. Un solo gráfico responde "¿cuántas?" y
 // "¿de quién?" sin repetir la información en dos sitios.
 // fechas: ['YYYY-MM-DD', …]  ·  personas: [{ nombre, valores:[…], total }]
-export default function BarrasApiladas({ fechas, personas, colorPersona, alto = 280, unidad = '' }) {
+export default function BarrasApiladas({ fechas, personas, colorPersona, alto = 280, unidad = '', onSegmento }) {
+  const clicable = typeof onSegmento === 'function';
   const ref = useRef(null);
   const ancho = useAncho(ref);
   const [hover, setHover] = useState(null);
@@ -86,7 +87,8 @@ export default function BarrasApiladas({ fechas, personas, colorPersona, alto = 
                       rx="2"
                       fill={p.color}
                       opacity={foco && foco !== p.nombre ? 0.15 : (hover !== null && hover !== i ? 0.55 : 1)}
-                      style={{ transition: 'opacity .12s' }}
+                      onClick={() => clicable && onSegmento(f, p.nombre)}
+                      style={{ transition: 'opacity .12s', cursor: clicable ? 'pointer' : 'default' }}
                     />
                   );
                 })}
@@ -113,6 +115,9 @@ export default function BarrasApiladas({ fechas, personas, colorPersona, alto = 
               <b>{p.valor}</b>
             </span>
           ))}
+          {clicable && delDia.length > 0 && (
+            <span className="donut-tip-c">Clic en un color para ver el listado</span>
+          )}
         </div>
       )}
 
