@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getUserStories, getMembers, getStates, getQaStatus, assignWorkItem } from '../api.js';
+import { getUserStories, getMembers, getStates, getQaStatus, assignWorkItem,
+         assignVarios, changeStateVarios } from '../api.js';
+import { useSeleccion, resumenMasivo } from '../lib/seleccion.js';
+import BarraSeleccion from '../components/BarraSeleccion.jsx';
 import Loader from '../components/Loader.jsx';
 import DetalleHU from '../components/DetalleHU.jsx';
 import QaChip, { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
@@ -35,7 +38,7 @@ export default function Historias() {
   const [fResp, setFResp] = useState([]);
 
   const load = () => {
-    setHus(null); setErr(null); setQa(null);
+    setHus(null); setErr(null); setQa(null); limpiar();
     Promise.all([getUserStories(), getMembers(), getStates('User Story')])
       .then(([h, m, s]) => { setHus(h); setMembers(m); setStates(s); })
       .catch((e) => setErr(e.message));
@@ -91,11 +94,14 @@ export default function Historias() {
     });
   }, [hus, qa, q, fFase, fEstado, fResp]);
 
+  const { sel, refTodos, alternarUno, alternarTodos, estaSeleccionado, limpiar, dejarSoloFallidos } =
+    useSeleccion(filtered);
+
   if (err) return <div className="banner error">{err}</div>;
   if (!hus) return <Loader texto="Cargando historias desde Azure…" />;
 
   const hayFiltro = q || fFase.length || fEstado.length || fResp.length;
-  const limpiar = () => { setQ(''); setFFase([]); setFEstado([]); setFResp([]); };
+  const limpiarFiltros = () => { setQ(''); setFFase([]); setFEstado([]); setFResp([]); };
   const toggle = (lista, set, valor) =>
     set(lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor]);
 
@@ -112,6 +118,52 @@ export default function Historias() {
       setMsg({ tipo: 'ok', texto: `✔ HU #${hu.id} reasignada a ${r.asignado ? r.asignado.nombre : nombre}.` });
     } catch (e) {
       setMsg({ tipo: 'error', texto: `No se pudo reasignar #${hu.id}: ${e.message}` });
+    } finally { setBusy(false); }
+  }
+
+  // ── Acciones masivas ──
+  // Ojo: el estado que se cambia aquí es el de Azure (el flujo del proyecto),
+  // NO el estado QA de la columna, que es calculado y no se puede escribir.
+  function tras(r, aplicar, accion) {
+    setHus((prev) => prev.map((h) => (aplicar[h.id] ? { ...h, ...aplicar[h.id] } : h)));
+    setMsg(resumenMasivo(r, accion, 'historia'));
+    dejarSoloFallidos(r.errores);
+  }
+
+  async function estadoVarios(nuevo) {
+    if (!nuevo || !sel.n) return;
+    const ids = sel.ids;
+    if (!window.confirm(
+      `¿Cambiar el estado de Azure de ${ids.length} historia${ids.length === 1 ? '' : 's'} a «${nuevo}»?` +
+      `\n\nEs el estado del flujo del proyecto, no el estado QA calculado.` +
+      `\n\nSe escribirá en Azure DevOps.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await changeStateVarios(ids, nuevo);
+      const aplicar = {};
+      r.aplicados.forEach((a) => { aplicar[a.id] = { estado: a.estado }; });
+      tras(r, aplicar, `cambiada${r.ok === 1 ? '' : 's'} a «${nuevo}»`);
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: 'No se pudo aplicar: ' + e.message });
+    } finally { setBusy(false); }
+  }
+
+  async function asignarVarios(email) {
+    if (!email || !sel.n) return;
+    const p = members.find((m) => m.email === email);
+    const nombre = p ? p.nombre : email;
+    const ids = sel.ids;
+    if (!window.confirm(
+      `¿Reasignar ${ids.length} historia${ids.length === 1 ? '' : 's'} a ${nombre}?` +
+      `\n\nSe escribirá en Azure DevOps.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await assignVarios(ids, email);
+      const aplicar = {};
+      r.aplicados.forEach((a) => { aplicar[a.id] = { asignado: a.asignado }; });
+      tras(r, aplicar, `reasignada${r.ok === 1 ? '' : 's'} a ${nombre}`);
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: 'No se pudo aplicar: ' + e.message });
     } finally { setBusy(false); }
   }
 
@@ -167,14 +219,43 @@ export default function Historias() {
           <input className="input" placeholder="Buscar por ID o título…" value={q} onChange={(e) => setQ(e.target.value)} />
           {q && <button className="clear-x" onClick={() => setQ('')} aria-label="Limpiar búsqueda">×</button>}
         </div>
-        {hayFiltro ? <button className="btn ghost sm" onClick={limpiar}>Limpiar filtros</button> : null}
+        {hayFiltro ? <button className="btn ghost sm" onClick={limpiarFiltros}>Limpiar filtros</button> : null}
       </div>
+
+      <BarraSeleccion
+        sel={sel} busy={busy} onLimpiar={limpiar}
+        etiqueta={{ singular: 'seleccionada', plural: 'seleccionadas' }}
+        nota="«Estado Azure» es el del flujo del proyecto; la columna Estado muestra el estado QA calculado."
+      >
+        <select className="select" value="" disabled={busy}
+          onChange={(e) => estadoVarios(e.target.value)}>
+          <option value="">Cambiar estado Azure a…</option>
+          {states.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+        </select>
+        <select className="select" value="" disabled={busy}
+          onChange={(e) => asignarVarios(e.target.value)}>
+          <option value="">Reasignar a…</option>
+          {members.map((m) => <option key={m.email} value={m.email}>{m.nombre}</option>)}
+        </select>
+      </BarraSeleccion>
 
       <section className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table className="tbl">
             <thead>
               <tr>
+                <th style={{ width: 40 }}>
+                  <input
+                    ref={refTodos}
+                    type="checkbox"
+                    className="chk"
+                    checked={sel.todos}
+                    disabled={busy || !filtered.length}
+                    onChange={alternarTodos}
+                    title={sel.todos ? 'Quitar la selección de lo visible' : 'Seleccionar todo lo visible'}
+                    aria-label="Seleccionar todas las historias visibles"
+                  />
+                </th>
                 <th style={{ width: 70 }}>ID</th>
                 <th style={{ minWidth: 260 }}>Título</th>
                 <th style={{ width: 190 }}>Test Plan</th>
@@ -185,11 +266,21 @@ export default function Historias() {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={6} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
+                <tr><td colSpan={7} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
                   Sin resultados para los filtros aplicados.
                 </td></tr>
               ) : filtered.map((h) => (
-                <tr key={h.id}>
+                <tr key={h.id} className={estaSeleccionado(h.id) ? 'sel' : undefined}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      className="chk"
+                      checked={estaSeleccionado(h.id)}
+                      disabled={busy}
+                      onChange={() => alternarUno(h.id)}
+                      aria-label={'Seleccionar historia ' + h.id}
+                    />
+                  </td>
                   <td><WiLink id={h.id} /></td>
                   <td>{h.titulo}</td>
                   <td>
