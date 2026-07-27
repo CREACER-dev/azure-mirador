@@ -390,7 +390,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .stack-seg:last-child { border-radius: 0 999px 999px 0; }
 
 /* Chips contador / filtro */
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips-rotulo { font-size: 11px; color: var(--muted); font-weight: 650; text-transform: uppercase;
+  letter-spacing: .04em; margin-right: 2px; }
 .chip { --cc: var(--accent); appearance: none; cursor: pointer; font: inherit; font-size: 12px;
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 8px; border-radius: 999px;
   border: 1px solid var(--border); background: transparent; color: var(--text-2);

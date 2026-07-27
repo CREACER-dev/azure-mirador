@@ -156,6 +156,18 @@ app.patch('/api/workitems/assign', h((req) => {
   return az.assignVarios(ids, assignee);
 }));
 
+// Responsable de ejecución (QA). Se guarda como etiqueta «QA: Nombre».
+app.patch('/api/workitems/:id/responsable-qa', h((req) => {
+  const persona = texto(req.body && req.body.persona, 120);
+  return az.setResponsableQa(pedirId(req.params.id), persona);
+}));
+
+app.patch('/api/workitems/responsable-qa', h((req) => {
+  const ids = pedirIds(req.body && req.body.ids);
+  const persona = texto(req.body && req.body.persona, 120);
+  return az.setResponsableQaVarios(ids, persona);
+}));
+
 app.patch('/api/workitems/state', h((req) => {
   const ids = pedirIds(req.body && req.body.ids);
   const state = texto(req.body && req.body.state, 200);

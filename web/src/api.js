@@ -51,6 +51,20 @@ export const changeState = (id, state) =>
     body: JSON.stringify({ state }),
   });
 
+// Responsable de ejecución (QA). Se guarda como etiqueta en Azure.
+export const setResponsableQa = (id, persona) =>
+  j('/api/workitems/' + id + '/responsable-qa', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ persona }),
+  });
+export const setResponsableQaVarios = (ids, persona) =>
+  j('/api/workitems/responsable-qa', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, persona }),
+  });
+
 // Acciones sobre varios a la vez. Responden { total, ok, aplicados, errores }.
 export const assignVarios = (ids, assignee) =>
   j('/api/workitems/assign', {

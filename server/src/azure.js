@@ -153,6 +153,50 @@ function persona(a) {
   return a ? { nombre: a.displayName || a.uniqueName, email: a.uniqueName || null } : null;
 }
 
+// ── Responsable de EJECUCIÓN (QA) ──
+// Azure no trae un campo para esto, así que se guarda como etiqueta del work
+// item con el prefijo «QA:». Se eligió etiqueta porque es un campo nativo, es
+// compartido con todo el equipo al instante, queda en el historial de Azure y
+// se ve también desde el backlog, sin depender de ningún archivo.
+const TAG_QA = 'QA: ';
+const RX_TAG_QA = /^QA:\s*(.+)$/i;
+
+const _tags = (s) => String(s || '').split(';').map((t) => t.trim()).filter(Boolean);
+
+function responsableQaDeTags(tags) {
+  for (const t of _tags(tags)) {
+    const m = RX_TAG_QA.exec(t);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+// Reemplaza la etiqueta QA conservando cualquier otra que tenga el work item.
+//
+// OJO con el campo Tags: la operación «add» NO reemplaza, ACUMULA — se queda con
+// las etiquetas que ya había más las nuevas, así que reasignar dejaría dos
+// «QA:» y vaciar no haría nada. Para dejar exactamente la lista que queremos
+// (y para poder quitarla) hay que usar «replace»; «add» solo sirve cuando el
+// work item aún no tiene ninguna etiqueta.
+async function setResponsableQa(id, nombre) {
+  const w = await api('/_apis/wit/workitems/' + encodeURIComponent(id) + '?fields=System.Tags', { scope: 'org' });
+  const actuales = (w.fields && w.fields['System.Tags']) || '';
+  const otras = _tags(actuales).filter((t) => !RX_TAG_QA.test(t));
+  if (nombre) otras.push(TAG_QA + nombre);
+
+  const r = await api('/_apis/wit/workitems/' + encodeURIComponent(id), {
+    method: 'PATCH', scope: 'org', contentType: 'application/json-patch+json',
+    body: [{ op: actuales ? 'replace' : 'add', path: '/fields/System.Tags', value: otras.join('; ') }],
+  });
+  return { id: r.id, responsableQa: responsableQaDeTags(r.fields && r.fields['System.Tags']) };
+}
+
+async function setResponsableQaVarios(ids, nombre) {
+  const res = await _unoPorUno(ids, 6, (id) => setResponsableQa(id, nombre));
+  _invalidarDerivados();
+  return _resumen(res, (r) => r.dato);
+}
+
 // ── Endpoints de datos ──
 async function whoami() {
   const d = await api('/_apis/connectionData', { scope: 'org', apiVersion: '7.0-preview' });
@@ -253,13 +297,14 @@ async function userStories() {
   const SIN = 'Sin fase';
   const ids = await wiqlIds("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='" + wq(PROJECT) +
     "' AND [System.WorkItemType]='" + (await tipos()).historia + "'");
-  const items = await fetchFields(ids, ['System.Id', 'System.Title', 'System.State', 'System.AssignedTo']);
+  const items = await fetchFields(ids, ['System.Id', 'System.Title', 'System.State', 'System.AssignedTo', 'System.Tags']);
   const hus = items.map((w) => {
     const f = w.fields;
     const fase = huFase[f['System.Id']] || SIN;
     return {
       id: f['System.Id'], titulo: f['System.Title'], fase, estado: f['System.State'],
       asignado: persona(f['System.AssignedTo']),
+      responsableQa: responsableQaDeTags(f['System.Tags']),
       faseIdx: fase === SIN ? plans.length : idxFase[fase], cons: consecutivo(f['System.Title']),
     };
   });
@@ -887,5 +932,6 @@ module.exports = {
   qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia,
   casosPorOutcome, ejecucionesDelDia, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
+  setResponsableQa, setResponsableQaVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getUserStories, getMembers, getStates, getQaStatus, assignWorkItem,
-         assignVarios, changeStateVarios } from '../api.js';
+         assignVarios, changeStateVarios, setResponsableQa, setResponsableQaVarios } from '../api.js';
 import { useSeleccion, resumenMasivo, etiquetasDe } from '../lib/seleccion.js';
 import BarraSeleccion from '../components/BarraSeleccion.jsx';
 import { useDialogo } from '../components/Confirmacion.jsx';
@@ -11,7 +11,7 @@ import Persona, { paletaPersonas, iniciales, nombreCorto } from '../components/P
 import Panel from '../components/Panel.jsx';
 import Chip from '../components/Chip.jsx';
 import WiLink from '../components/WiLink.jsx';
-import { IconSearch, IconEye, IconUser } from '../components/Icons.jsx';
+import { IconSearch, IconEye, IconUser, IconUserCheck } from '../components/Icons.jsx';
 
 const SIN_ASIGNAR = '__none__';
 const SIN_FASE = 'Sin fase';
@@ -37,6 +37,7 @@ export default function Historias() {
   const [fFase, setFFase] = useState([]);
   const [fEstado, setFEstado] = useState([]);
   const [fResp, setFResp] = useState([]);
+  const [fQa, setFQa] = useState([]);   // responsable de ejecución (QA)
 
   const load = () => {
     setHus(null); setErr(null); setQa(null); limpiar();
@@ -57,12 +58,14 @@ export default function Historias() {
   // Contadores sobre el total (no sobre lo filtrado), para no perder el panorama.
   const stats = useMemo(() => {
     if (!hus) return null;
-    const porFase = {}, porResp = {}, ordenFase = [];
+    const porFase = {}, porResp = {}, porQa = {}, ordenFase = [];
     hus.forEach((h) => {
       if (!(h.fase in porFase)) { porFase[h.fase] = 0; ordenFase.push(h.fase); }
       porFase[h.fase]++;
       const k = h.asignado ? h.asignado.nombre : SIN_ASIGNAR;
       porResp[k] = (porResp[k] || 0) + 1;
+      const kq = h.responsableQa || SIN_ASIGNAR;
+      porQa[kq] = (porQa[kq] || 0) + 1;
     });
     const porEstado = {};
     if (qa) hus.forEach((h) => {
@@ -72,6 +75,7 @@ export default function Historias() {
     return {
       fases: ordenFase.map((f, i) => [f, porFase[f], f === SIN_FASE ? 'var(--muted)' : COLOR_FASE[i % COLOR_FASE.length]]),
       resp: Object.entries(porResp).sort((a, b) => b[1] - a[1]),
+      qa: Object.entries(porQa).sort((a, b) => b[1] - a[1]),
       estados: ORDEN_QA.filter((e) => porEstado[e]).map((e) => [e, porEstado[e]]),
       ok: porEstado['Ok'] || 0,
     };
@@ -91,9 +95,10 @@ export default function Historias() {
         const key = h.asignado ? h.asignado.nombre : SIN_ASIGNAR;
         if (!fResp.includes(key)) return false;
       }
+      if (fQa.length && !fQa.includes(h.responsableQa || SIN_ASIGNAR)) return false;
       return true;
     });
-  }, [hus, qa, q, fFase, fEstado, fResp]);
+  }, [hus, qa, q, fFase, fEstado, fResp, fQa]);
 
   const { sel, refTodos, alternarUno, alternarTodos, estaSeleccionado, limpiar, dejarSoloFallidos } =
     useSeleccion(filtered);
@@ -102,10 +107,59 @@ export default function Historias() {
   if (err) return <div className="banner error">{err}</div>;
   if (!hus) return <Loader texto="Cargando historias desde Azure…" />;
 
-  const hayFiltro = q || fFase.length || fEstado.length || fResp.length;
-  const limpiarFiltros = () => { setQ(''); setFFase([]); setFEstado([]); setFResp([]); };
+  const hayFiltro = q || fFase.length || fEstado.length || fResp.length || fQa.length;
+  const limpiarFiltros = () => { setQ(''); setFFase([]); setFEstado([]); setFResp([]); setFQa([]); };
   const toggle = (lista, set, valor) =>
     set(lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor]);
+
+  // Responsable de ejecución (QA). Vive en Azure como etiqueta, así que el
+  // cambio lo ven los tres al instante.
+  async function cambiarQa(hu, nombre) {
+    setEditing(null);
+    if (!nombre) return;
+    const quitar = nombre === SIN_ASIGNAR;
+    if (!await confirmar({
+      titulo: `Responsable QA de la historia #${hu.id}`,
+      mensaje: quitar
+        ? <>Se le quitará el responsable de ejecución.</>
+        : <>La ejecución quedará a cargo de <b>{nombre}</b>.</>,
+      items: [hu.titulo],
+      detalle: 'Se guarda en Azure como etiqueta, así que el resto del equipo lo ve enseguida.',
+      textoOk: quitar ? 'Quitar' : 'Asignar',
+    })) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await setResponsableQa(hu.id, quitar ? '' : nombre);
+      setHus((prev) => prev.map((x) => (x.id === hu.id ? { ...x, responsableQa: r.responsableQa } : x)));
+      setMsg({ tipo: 'ok', texto: `✔ HU #${hu.id}: responsable QA ${quitar ? 'quitado' : '→ ' + r.responsableQa}.` });
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: `No se pudo cambiar el responsable QA de #${hu.id}: ${e.message}` });
+    } finally { setBusy(false); }
+  }
+
+  async function qaVarios(nombre) {
+    if (!nombre || !sel.n) return;
+    const ids = sel.ids;
+    const quitar = nombre === SIN_ASIGNAR;
+    if (!await confirmar({
+      titulo: `Responsable QA de ${ids.length} historia${ids.length === 1 ? '' : 's'}`,
+      mensaje: quitar
+        ? <>Se les quitará el responsable de ejecución.</>
+        : <>La ejecución quedará a cargo de <b>{nombre}</b>.</>,
+      items: etiquetasDe(ids, hus),
+      detalle: 'Se guarda en Azure como etiqueta. Si Azure rechaza alguna, el resto sí se aplica.',
+      textoOk: `Aplicar a ${ids.length}`,
+    })) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await setResponsableQaVarios(ids, quitar ? '' : nombre);
+      const aplicar = {};
+      r.aplicados.forEach((a) => { aplicar[a.id] = { responsableQa: a.responsableQa }; });
+      tras(r, aplicar, quitar ? 'sin responsable QA' : `a cargo de ${nombre}`);
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: 'No se pudo aplicar: ' + e.message });
+    } finally { setBusy(false); }
+  }
 
   async function reasignar(hu, email) {
     setEditing(null);
@@ -226,6 +280,19 @@ export default function Historias() {
                 activo={fResp.includes(nombre)} onClick={() => toggle(fResp, setFResp, nombre)} />
             ))}
           </div>
+
+          <div className="chips">
+            <span className="chips-rotulo">Ejecuta:</span>
+            {stats.qa.map(([nombre, n]) => (
+              <Chip key={'qa-' + nombre}
+                label={nombre === SIN_ASIGNAR ? 'Sin responsable QA' : nombre}
+                corto={nombre === SIN_ASIGNAR ? 'Sin asignar' : nombreCorto(nombre)}
+                valor={n}
+                color={nombre === SIN_ASIGNAR ? 'var(--muted)' : colorPersona(nombre)}
+                avatar={nombre === SIN_ASIGNAR ? '—' : iniciales(nombre)}
+                activo={fQa.includes(nombre)} onClick={() => toggle(fQa, setFQa, nombre)} />
+            ))}
+          </div>
         </Panel>
       )}
 
@@ -250,8 +317,14 @@ export default function Historias() {
         </select>
         <select className="select" value="" disabled={busy}
           onChange={(e) => asignarVarios(e.target.value)}>
-          <option value="">Reasignar a…</option>
+          <option value="">Responsable Azure a…</option>
           {members.map((m) => <option key={m.email} value={m.email}>{m.nombre}</option>)}
+        </select>
+        <select className="select" value="" disabled={busy}
+          onChange={(e) => qaVarios(e.target.value)}>
+          <option value="">Responsable QA a…</option>
+          {members.map((m) => <option key={'qa-' + m.email} value={m.nombre}>{m.nombre}</option>)}
+          <option value={SIN_ASIGNAR}>— Quitar responsable QA —</option>
         </select>
       </BarraSeleccion>
 
@@ -275,14 +348,15 @@ export default function Historias() {
                 <th style={{ width: 70 }}>ID</th>
                 <th style={{ minWidth: 260 }}>Título</th>
                 <th style={{ width: 190 }}>Test Plan</th>
-                <th style={{ width: 150 }}>Estado</th>
-                <th style={{ width: 175 }}>Responsable</th>
-                <th style={{ width: 100 }}>Acción</th>
+                <th style={{ width: 145 }}>Estado</th>
+                <th style={{ width: 155 }}>Responsable Azure</th>
+                <th style={{ width: 155 }}>Responsable QA</th>
+                <th style={{ width: 128 }}>Acción</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={7} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
+                <tr><td colSpan={8} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
                   Sin resultados para los filtros aplicados.
                 </td></tr>
               ) : filtered.map((h) => (
@@ -307,10 +381,23 @@ export default function Historias() {
                     <Persona
                       nombre={h.asignado ? h.asignado.nombre : null}
                       color={h.asignado ? colorPersona(h.asignado.nombre) : null}
+                      corto
                     />
                   </td>
                   <td>
-                    {editing === h.id ? (
+                    {h.responsableQa
+                      ? <Persona nombre={h.responsableQa} color={colorPersona(h.responsableQa)} corto />
+                      : <span className="muted">Sin asignar</span>}
+                  </td>
+                  <td>
+                    {editing && editing.id === h.id && editing.tipo === 'qa' ? (
+                      <select className="select" autoFocus defaultValue=""
+                        onChange={(e) => cambiarQa(h, e.target.value)} onBlur={() => setEditing(null)}>
+                        <option value="">Responsable QA…</option>
+                        {members.map((m) => <option key={m.email} value={m.nombre}>{m.nombre}</option>)}
+                        <option value={SIN_ASIGNAR}>— Quitar —</option>
+                      </select>
+                    ) : editing && editing.id === h.id ? (
                       <select className="select" autoFocus defaultValue=""
                         onChange={(e) => reasignar(h, e.target.value)} onBlur={() => setEditing(null)}>
                         <option value="">Elegir persona…</option>
@@ -320,8 +407,10 @@ export default function Historias() {
                       <div className="row-actions">
                         <button className="icon-act" title="Ver detalle (casos y bugs)" disabled={busy}
                           onClick={() => setDetalle(h)}><IconEye /></button>
-                        <button className="icon-act" title="Reasignar" disabled={busy}
-                          onClick={() => setEditing(h.id)}><IconUser /></button>
+                        <button className="icon-act" title="Cambiar responsable de Azure" disabled={busy}
+                          onClick={() => setEditing({ id: h.id, tipo: 'azure' })}><IconUser /></button>
+                        <button className="icon-act" title="Cambiar responsable QA (quién ejecuta)" disabled={busy}
+                          onClick={() => setEditing({ id: h.id, tipo: 'qa' })}><IconUserCheck /></button>
                       </div>
                     )}
                   </td>
