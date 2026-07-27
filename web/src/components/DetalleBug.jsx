@@ -4,6 +4,7 @@ import { IconX } from './Icons.jsx';
 import EstadoBug from './EstadoBug.jsx';
 import Persona from './Persona.jsx';
 import WiLink from './WiLink.jsx';
+import { useDialogo } from './Confirmacion.jsx';
 
 const fecha = (f) => (f ? new Date(f).toLocaleDateString('es-CO') : '—');
 
@@ -13,6 +14,8 @@ export default function DetalleBug({ bug, states = [], colorPersona, onClose, on
   const [estado, setEstado] = useState(bug.estado);
   const [editEstado, setEditEstado] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errEstado, setErrEstado] = useState(null);
+  const { confirmar, dialogo } = useDialogo();
 
   useEffect(() => {
     setData(null); setErr(null);
@@ -28,14 +31,19 @@ export default function DetalleBug({ bug, states = [], colorPersona, onClose, on
   async function cambiar(nuevo) {
     setEditEstado(false);
     if (!nuevo || nuevo === estado) return;
-    if (!window.confirm(`¿Cambiar el estado del bug #${bug.id}\na "${nuevo}"?\n\nSe escribirá en Azure DevOps.`)) return;
-    setSaving(true);
+    if (!await confirmar({
+      titulo: `Cambiar el estado del bug #${bug.id}`,
+      mensaje: <>De «{estado}» a <b>«{nuevo}»</b>.</>,
+      detalle: 'Se escribirá en Azure DevOps con tu identidad.',
+      textoOk: 'Cambiar estado',
+    })) return;
+    setSaving(true); setErrEstado(null);
     try {
       const r = await changeState(bug.id, nuevo);
       setEstado(r.estado);
       if (onEstadoChange) onEstadoChange(bug.id, r.estado);
     } catch (e) {
-      window.alert('No se pudo cambiar el estado: ' + e.message);
+      setErrEstado('No se pudo cambiar el estado: ' + e.message);
     } finally { setSaving(false); }
   }
 
@@ -70,6 +78,7 @@ export default function DetalleBug({ bug, states = [], colorPersona, onClose, on
         </div>
 
         <div className="modal-body">
+          {errEstado && <div className="banner error">{errEstado}</div>}
           {err && <div className="banner error">{err}</div>}
           {!data && !err && (
             <div className="loader" style={{ padding: '46px 0' }}><div className="spinner" /><span>Cargando detalle…</span></div>
@@ -103,6 +112,8 @@ export default function DetalleBug({ bug, states = [], colorPersona, onClose, on
           )}
         </div>
       </div>
+
+      {dialogo}
     </div>
   );
 }

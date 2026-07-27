@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getBugs, getMembers, getStates, assignWorkItem, changeState,
          assignVarios, changeStateVarios } from '../api.js';
-import { useSeleccion, resumenMasivo } from '../lib/seleccion.js';
+import { useSeleccion, resumenMasivo, etiquetasDe } from '../lib/seleccion.js';
 import BarraSeleccion from '../components/BarraSeleccion.jsx';
+import { useDialogo } from '../components/Confirmacion.jsx';
 import Loader from '../components/Loader.jsx';
 import DetalleBug from '../components/DetalleBug.jsx';
 import EstadoBug, { colorEstadoBug as colorEstado, bugCerrado } from '../components/EstadoBug.jsx';
@@ -73,6 +74,7 @@ export default function Bugs() {
 
   const { sel, refTodos, alternarUno, alternarTodos, estaSeleccionado, limpiar, dejarSoloFallidos } =
     useSeleccion(filtered);
+  const { confirmar, dialogo } = useDialogo();
 
   if (err) return <div className="banner error">{err}</div>;
   if (!bugs) return <Loader texto="Cargando bugs desde Azure…" />;
@@ -85,7 +87,13 @@ export default function Bugs() {
     if (!email) return;
     const p = members.find((m) => m.email === email);
     const nombre = p ? p.nombre : email;
-    if (!window.confirm(`¿Reasignar el bug #${bug.id} a ${nombre}?\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Reasignar el bug #${bug.id}`,
+      mensaje: <>Pasará a <b>{nombre}</b>.</>,
+      items: [bug.titulo],
+      detalle: 'Se escribirá en Azure DevOps con tu identidad.',
+      textoOk: 'Reasignar',
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await assignWorkItem(bug.id, email);
@@ -99,7 +107,13 @@ export default function Bugs() {
   async function cambiarEstado(bug, nuevo) {
     setEditing(null);
     if (!nuevo || nuevo === bug.estado) return;
-    if (!window.confirm(`¿Cambiar el estado del bug #${bug.id}\na "${nuevo}"?\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Cambiar el estado del bug #${bug.id}`,
+      mensaje: <>De «{bug.estado}» a <b>«{nuevo}»</b>.</>,
+      items: [bug.titulo],
+      detalle: 'Se escribirá en Azure DevOps con tu identidad.',
+      textoOk: 'Cambiar estado',
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await changeState(bug.id, nuevo);
@@ -122,9 +136,13 @@ export default function Bugs() {
   async function estadoVarios(nuevo) {
     if (!nuevo || !sel.n) return;
     const ids = sel.ids;
-    if (!window.confirm(
-      `¿Cambiar el estado de ${ids.length} bug${ids.length === 1 ? '' : 's'} a "${nuevo}"?` +
-      `\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Cambiar el estado de ${ids.length} bug${ids.length === 1 ? '' : 's'}`,
+      mensaje: <>Todos pasarán a <b>«{nuevo}»</b>.</>,
+      items: etiquetasDe(ids, bugs),
+      detalle: 'Se escribirá en Azure DevOps. Si Azure rechaza alguno, el resto sí se aplica y te digo cuáles fallaron.',
+      textoOk: `Aplicar a ${ids.length}`,
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await changeStateVarios(ids, nuevo);
@@ -141,9 +159,13 @@ export default function Bugs() {
     const p = members.find((m) => m.email === email);
     const nombre = p ? p.nombre : email;
     const ids = sel.ids;
-    if (!window.confirm(
-      `¿Reasignar ${ids.length} bug${ids.length === 1 ? '' : 's'} a ${nombre}?` +
-      `\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Reasignar ${ids.length} bug${ids.length === 1 ? '' : 's'}`,
+      mensaje: <>Todos pasarán a <b>{nombre}</b>.</>,
+      items: etiquetasDe(ids, bugs),
+      detalle: 'Se escribirá en Azure DevOps. Si Azure rechaza alguno, el resto sí se aplica y te digo cuáles fallaron.',
+      textoOk: `Reasignar ${ids.length}`,
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await assignVarios(ids, email);
@@ -312,6 +334,8 @@ export default function Bugs() {
           onEstadoChange={(id, est) => setBugs((prev) => prev.map((x) => (x.id === id ? { ...x, estado: est } : x)))}
         />
       )}
+
+      {dialogo}
     </div>
   );
 }

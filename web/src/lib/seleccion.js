@@ -53,6 +53,14 @@ export function useSeleccion(filtrados) {
   };
 }
 
+/** «#123 · Título» para cada id, para listar lo afectado en la confirmación. */
+export function etiquetasDe(ids, lista) {
+  return ids.map((id) => {
+    const x = lista.find((y) => y.id === id);
+    return '#' + id + (x && x.titulo ? ' · ' + x.titulo : '');
+  });
+}
+
 /**
  * Mensaje uniforme tras una acción masiva.
  * `r` viene del backend: { total, ok, aplicados, errores }.

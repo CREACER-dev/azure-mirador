@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getUserStories, getMembers, getStates, getQaStatus, assignWorkItem,
          assignVarios, changeStateVarios } from '../api.js';
-import { useSeleccion, resumenMasivo } from '../lib/seleccion.js';
+import { useSeleccion, resumenMasivo, etiquetasDe } from '../lib/seleccion.js';
 import BarraSeleccion from '../components/BarraSeleccion.jsx';
+import { useDialogo } from '../components/Confirmacion.jsx';
 import Loader from '../components/Loader.jsx';
 import DetalleHU from '../components/DetalleHU.jsx';
 import QaChip, { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
@@ -96,6 +97,7 @@ export default function Historias() {
 
   const { sel, refTodos, alternarUno, alternarTodos, estaSeleccionado, limpiar, dejarSoloFallidos } =
     useSeleccion(filtered);
+  const { confirmar, dialogo } = useDialogo();
 
   if (err) return <div className="banner error">{err}</div>;
   if (!hus) return <Loader texto="Cargando historias desde Azure…" />;
@@ -110,7 +112,13 @@ export default function Historias() {
     if (!email) return;
     const p = members.find((m) => m.email === email);
     const nombre = p ? p.nombre : email;
-    if (!window.confirm(`¿Reasignar la HU #${hu.id} a ${nombre}?\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Reasignar la historia #${hu.id}`,
+      mensaje: <>Pasará a <b>{nombre}</b>.</>,
+      items: [hu.titulo],
+      detalle: 'Se escribirá en Azure DevOps con tu identidad.',
+      textoOk: 'Reasignar',
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await assignWorkItem(hu.id, email);
@@ -133,10 +141,14 @@ export default function Historias() {
   async function estadoVarios(nuevo) {
     if (!nuevo || !sel.n) return;
     const ids = sel.ids;
-    if (!window.confirm(
-      `¿Cambiar el estado de Azure de ${ids.length} historia${ids.length === 1 ? '' : 's'} a «${nuevo}»?` +
-      `\n\nEs el estado del flujo del proyecto, no el estado QA calculado.` +
-      `\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Cambiar el estado de ${ids.length} historia${ids.length === 1 ? '' : 's'}`,
+      mensaje: <>Todas pasarán al estado de Azure <b>«{nuevo}»</b>.</>,
+      items: etiquetasDe(ids, hus),
+      detalle: 'Es el estado del flujo del proyecto, no el estado QA calculado que ves en la tabla. ' +
+               'Si Azure rechaza alguno, el resto sí se aplica.',
+      textoOk: `Aplicar a ${ids.length}`,
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await changeStateVarios(ids, nuevo);
@@ -153,9 +165,13 @@ export default function Historias() {
     const p = members.find((m) => m.email === email);
     const nombre = p ? p.nombre : email;
     const ids = sel.ids;
-    if (!window.confirm(
-      `¿Reasignar ${ids.length} historia${ids.length === 1 ? '' : 's'} a ${nombre}?` +
-      `\n\nSe escribirá en Azure DevOps.`)) return;
+    if (!await confirmar({
+      titulo: `Reasignar ${ids.length} historia${ids.length === 1 ? '' : 's'}`,
+      mensaje: <>Todas pasarán a <b>{nombre}</b>.</>,
+      items: etiquetasDe(ids, hus),
+      detalle: 'Se escribirá en Azure DevOps. Si Azure rechaza alguna, el resto sí se aplica y te digo cuáles fallaron.',
+      textoOk: `Reasignar ${ids.length}`,
+    })) return;
     setBusy(true); setMsg(null);
     try {
       const r = await assignVarios(ids, email);
@@ -325,6 +341,8 @@ export default function Historias() {
           onEstadoChange={(id, est) => setHus((prev) => prev.map((x) => (x.id === id ? { ...x, estado: est } : x)))}
         />
       )}
+
+      {dialogo}
     </div>
   );
 }

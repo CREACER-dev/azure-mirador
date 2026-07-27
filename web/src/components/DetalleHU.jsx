@@ -4,6 +4,7 @@ import { IconX } from './Icons.jsx';
 import EstadoBug from './EstadoBug.jsx';
 import Persona from './Persona.jsx';
 import WiLink from './WiLink.jsx';
+import { useDialogo } from './Confirmacion.jsx';
 import OutcomeChip from './Outcome.jsx';
 
 export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEstadoChange }) {
@@ -12,6 +13,8 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
   const [estado, setEstado] = useState(hu.estado);
   const [editEstado, setEditEstado] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errEstado, setErrEstado] = useState(null);
+  const { confirmar, dialogo } = useDialogo();
 
   useEffect(() => {
     setData(null); setErr(null);
@@ -27,14 +30,19 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
   async function cambiar(nuevo) {
     setEditEstado(false);
     if (!nuevo || nuevo === estado) return;
-    if (!window.confirm(`¿Cambiar el estado (Azure) de la HU #${hu.id}\na "${nuevo}"?\n\nSe escribirá en Azure DevOps.`)) return;
-    setSaving(true);
+    if (!await confirmar({
+      titulo: `Cambiar el estado de la historia #${hu.id}`,
+      mensaje: <>Del estado de Azure «{estado}» a <b>«{nuevo}»</b>.</>,
+      detalle: 'Es el estado del flujo del proyecto, no el estado QA calculado. Se escribirá en Azure DevOps.',
+      textoOk: 'Cambiar estado',
+    })) return;
+    setSaving(true); setErrEstado(null);
     try {
       const r = await changeState(hu.id, nuevo);
       setEstado(r.estado);
       if (onEstadoChange) onEstadoChange(hu.id, r.estado);
     } catch (e) {
-      window.alert('No se pudo cambiar el estado: ' + e.message);
+      setErrEstado('No se pudo cambiar el estado: ' + e.message);
     } finally { setSaving(false); }
   }
 
@@ -69,6 +77,7 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
         </div>
 
         <div className="modal-body">
+          {errEstado && <div className="banner error">{errEstado}</div>}
           {err && <div className="banner error">{err}</div>}
           {!data && !err && (
             <div className="loader" style={{ padding: '46px 0' }}><div className="spinner" /><span>Cargando detalle…</span></div>
@@ -137,6 +146,8 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
           )}
         </div>
       </div>
+
+      {dialogo}
     </div>
   );
 }
