@@ -5,6 +5,7 @@ import EstadoBug from './EstadoBug.jsx';
 import Persona from './Persona.jsx';
 import WiLink from './WiLink.jsx';
 import { useDialogo } from './Confirmacion.jsx';
+import LineaVida from './LineaVida.jsx';
 
 const fecha = (f) => (f ? new Date(f).toLocaleDateString('es-CO') : '—');
 
@@ -102,6 +103,18 @@ export default function DetalleBug({ bug, states = [], colorPersona, onClose, on
                   <dt>Creado</dt><dd>{fecha(data.creadoEl)}{data.creadoPor ? ' · ' + data.creadoPor : ''}</dd>
                   {data.cerradoEl && <><dt>Cerrado</dt><dd>{fecha(data.cerradoEl)}{data.cerradoPor ? ' · ' + data.cerradoPor : ''}</dd></>}
                 </dl>
+              </section>
+
+              <section className="detalle-sec">
+                <h3>
+                  ⏱️ Vida del bug
+                  {data.devoluciones > 0 && (
+                    <span className="pill-count" title="Veces que se devolvió al desarrollador">
+                      {data.devoluciones} devolución{data.devoluciones === 1 ? '' : 'es'}
+                    </span>
+                  )}
+                </h3>
+                <LineaVida hitos={data.hitos} tiempos={data.tiempos} />
               </section>
 
               <section className="detalle-sec">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getBugs, getMembers, getStates, assignWorkItem, changeState,
-         assignVarios, changeStateVarios } from '../api.js';
+         assignVarios, changeStateVarios, getCiclos } from '../api.js';
+import { duracion, colorDuracion } from '../lib/tiempo.js';
 import { useSeleccion, resumenMasivo, etiquetasDe } from '../lib/seleccion.js';
 import BarraSeleccion from '../components/BarraSeleccion.jsx';
 import { useDialogo } from '../components/Confirmacion.jsx';
@@ -28,12 +29,17 @@ export default function Bugs() {
   const [q, setQ] = useState('');
   const [fEstado, setFEstado] = useState([]);
   const [fResp, setFResp] = useState([]);
+  const [ciclos, setCiclos] = useState(null);   // tiempos del ciclo de vida
+  const [orden, setOrden] = useState(null);     // { campo, dir }
 
   const load = () => {
     setBugs(null); setErr(null); limpiar();
     Promise.all([getBugs(), getMembers(), getStates('Bug')])
       .then(([b, m, s]) => { setBugs(b); setMembers(m); setStates(s); })
       .catch((e) => setErr(e.message));
+    // 2a fase: los tiempos salen del historial de cada bug y tardan un poco más.
+    setCiclos(null);
+    getCiclos().then(setCiclos).catch(() => setCiclos({ tiempos: {} }));
   };
   useEffect(load, []);
 
@@ -71,6 +77,26 @@ export default function Bugs() {
       return true;
     });
   }, [bugs, q, fEstado, fResp]);
+
+  // Ordenamiento por las columnas de tiempo (los vacíos siempre al final).
+  const ordenado = useMemo(() => {
+    if (!orden) return filtered;
+    const t = (b) => (ciclos && ciclos.tiempos[b.id]) || {};
+    const arr = [...filtered];
+    arr.sort((a, b) => {
+      const va = t(a)[orden.campo], vb = t(b)[orden.campo];
+      if (va == null && vb == null) return a.id - b.id;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return orden.dir === 'asc' ? va - vb : vb - va;
+    });
+    return arr;
+  }, [filtered, orden, ciclos]);
+
+  const ordenarPor = (campo) => setOrden((o) => (
+    o && o.campo === campo ? (o.dir === 'desc' ? { campo, dir: 'asc' } : null) : { campo, dir: 'desc' }
+  ));
+  const flecha = (campo) => (!orden || orden.campo !== campo ? '' : orden.dir === 'desc' ? ' ↓' : ' ↑');
 
   const { sel, refTodos, alternarUno, alternarTodos, estaSeleccionado, limpiar, dejarSoloFallidos } =
     useSeleccion(filtered);
@@ -263,17 +289,23 @@ export default function Bugs() {
                 </th>
                 <th style={{ width: 74 }}>ID</th>
                 <th style={{ minWidth: 280 }}>Título</th>
-                <th style={{ width: 160 }}>Estado</th>
-                <th style={{ width: 185 }}>Responsable</th>
+                <th style={{ width: 150 }}>Estado</th>
+                <th style={{ width: 170 }}>Responsable</th>
+                <th className="th-orden" style={{ width: 88 }} onClick={() => ordenarPor('espera')}
+                  title="Desde que se creó hasta que empezaron a trabajarlo">Espera{flecha('espera')}</th>
+                <th className="th-orden" style={{ width: 96 }} onClick={() => ordenarPor('resolucion')}
+                  title="Desde que se creó hasta que el desarrollador lo resolvió">Resolución{flecha('resolucion')}</th>
+                <th className="th-orden" style={{ width: 82 }} onClick={() => ordenarPor('total')}
+                  title="Ciclo completo: desde que se creó hasta que se cerró">Total{flecha('total')}</th>
                 <th style={{ width: 132 }}>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
-                <tr><td colSpan={6} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
+              {ordenado.length === 0 ? (
+                <tr><td colSpan={9} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
                   Sin resultados para los filtros aplicados.
                 </td></tr>
-              ) : filtered.map((b) => (
+              ) : ordenado.map((b) => (
                 <tr key={b.id} className={estaSeleccionado(b.id) ? 'sel' : undefined}>
                   <td>
                     <input
@@ -292,8 +324,18 @@ export default function Bugs() {
                     <Persona
                       nombre={b.asignado ? b.asignado.nombre : null}
                       color={b.asignado ? colorPersona(b.asignado.nombre) : null}
+                      corto
                     />
                   </td>
+                  {['espera', 'resolucion', 'total'].map((campo) => {
+                    const v = ciclos && ciclos.tiempos[b.id] ? ciclos.tiempos[b.id][campo] : undefined;
+                    return (
+                      <td key={campo} className="celda-dur">
+                        {!ciclos ? <span className="muted">…</span>
+                          : <span style={{ color: colorDuracion(v) }}>{duracion(v)}</span>}
+                      </td>
+                    );
+                  })}
                   <td>
                     {editing && editing.id === b.id && editing.tipo === 'estado' ? (
                       <select className="select" autoFocus defaultValue=""

@@ -37,6 +37,7 @@ export const getHusCompletadas = (dias = 60) => j('/api/hus-completadas?dias=' +
 export const getBugsResueltos = (dias = 60) => j('/api/bugs-resueltos?dias=' + dias);
 export const getCasos = (outcome) => j('/api/casos?outcome=' + encodeURIComponent(outcome));
 export const getEjecucionesDia = (fecha) => j('/api/ejecuciones/dia?fecha=' + encodeURIComponent(fecha));
+export const getCiclos = () => j('/api/bugs/ciclos');
 
 export const assignWorkItem = (id, assignee) =>
   j('/api/workitems/' + id + '/assign', {

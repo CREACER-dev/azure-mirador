@@ -117,6 +117,8 @@ app.get('/api/ejecuciones', h((req) => az.ejecucionesPorDia(pedirEntero(req.quer
 app.get('/api/hus-completadas', h((req) => az.husCompletadasPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 app.get('/api/bugs-resueltos', h((req) => az.bugsResueltosPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 
+app.get('/api/bugs/ciclos', h(() => az.ciclosDeVida()));
+
 app.get('/api/ejecuciones/dia', h((req) => {
   const f = texto(req.query.fecha, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) throw new HttpError(400, 'Fecha no válida (se espera AAAA-MM-DD).');

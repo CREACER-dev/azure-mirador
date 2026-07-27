@@ -500,7 +500,26 @@ async function bugDetalle(id) {
     pasos: _htmlATexto(f['Microsoft.VSTS.TCM.ReproSteps']),
     padre,
     url: _urlWorkItem(id),
+    // Recorrido del bug: creado → asignaciones → cambios de estado → cerrado.
+    ...(await _cicloDeUnBug(id)),
   };
+}
+
+// Hitos y tiempos de UN bug. Si el historial general ya está cacheado se toma de
+// ahí; si no, se leen solo las revisiones de este bug.
+async function _cicloDeUnBug(id) {
+  const cache = _histCache.data;
+  if (cache && cache[id]) {
+    const v = cache[id];
+    return { hitos: v.hitos, tiempos: v.tiempos, devoluciones: v.devoluciones };
+  }
+  try {
+    const j = await api('/_apis/wit/workItems/' + encodeURIComponent(id) + '/updates', { scope: 'org' });
+    const v = _vidaDeBug(Number(id), j.value || []);
+    return { hitos: v.hitos, tiempos: v.tiempos, devoluciones: v.devoluciones };
+  } catch (e) {
+    return { hitos: [], tiempos: {}, devoluciones: 0 };
+  }
 }
 
 // ── SERIE TEMPORAL: casos de prueba ejecutados por día ──
@@ -873,8 +892,169 @@ async function casosPorOutcome(outcome) {
 //   · Se cuentan EVENTOS, no bugs únicos: si un bug se devuelve y se vuelve a
 //     resolver, es trabajo hecho dos veces.
 const RX_RESUELTO_DEV = /resuelto\s+por\s+dev/i;
+const RX_EN_DESARROLLO = /en\s+desarrollo/i;
+const RX_DEVUELTO = /devuelto/i;
 const _devCache = { at: 0, key: '', data: null };
 const _enVueloDev = { p: null };
+
+// ── HISTORIAL DE LOS BUGS (lectura única, compartida) ──
+// Leer las revisiones de cada bug es lo caro (una llamada por bug), así que se
+// hace UNA vez y de ahí salen la gráfica de resueltos por día, los tiempos del
+// ciclo de vida y la antigüedad de los abiertos.
+const _histCache = { at: 0, data: null };
+const _enVueloHist = { p: null };
+
+function historialBugs(force) {
+  if (!force && _histCache.data && Date.now() - _histCache.at < 60000) return Promise.resolve(_histCache.data);
+  return _unaVez(_enVueloHist, () => _leerHistorialBugs());
+}
+
+async function _leerHistorialBugs() {
+  const ids = await wiqlIds("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='" + wq(PROJECT) +
+    "' AND [System.WorkItemType]='" + (await tipos()).bug + "'");
+  const porBug = {};
+  await _chunkForEach(ids, 25, async (id) => {
+    const j = await api('/_apis/wit/workItems/' + id + '/updates', { scope: 'org' });
+    porBug[id] = _vidaDeBug(id, j.value || []);
+  });
+  _histCache.data = porBug; _histCache.at = Date.now();
+  return porBug;
+}
+
+// Reconstruye la vida de un bug a partir de sus revisiones.
+function _vidaDeBug(id, updates) {
+  const v = {
+    id, creado: null, creadoPor: null, aDev: null, enDesarrollo: null,
+    resuelto: null, resueltoPor: null, cerrado: null, cerradoPor: null,
+    estadoActual: null, devoluciones: 0, resoluciones: [], hitos: [],
+  };
+
+  updates.forEach((u) => {
+    const f = u.fields || {};
+    const cuando = (f['System.ChangedDate'] && f['System.ChangedDate'].newValue) || u.revisedDate;
+    const quien = (u.revisedBy && (u.revisedBy.displayName || u.revisedBy.uniqueName)) || null;
+
+    if (f['System.CreatedDate']) {
+      v.creado = f['System.CreatedDate'].newValue;
+      v.creadoPor = (f['System.CreatedBy'] && f['System.CreatedBy'].newValue &&
+        f['System.CreatedBy'].newValue.displayName) || quien;
+      v.hitos.push({ tipo: 'creado', texto: 'Creado', cuando: v.creado, quien: v.creadoPor });
+    }
+
+    const asig = f['System.AssignedTo'];
+    if (asig && asig.newValue) {
+      const nombre = asig.newValue.displayName || asig.newValue.uniqueName || '';
+      v.hitos.push({ tipo: 'asignado', texto: 'Asignado a ' + nombre, cuando, quien, persona: nombre });
+    }
+
+    const st = f['System.State'];
+    if (st && st.newValue) {
+      const estado = String(st.newValue);
+      v.estadoActual = estado;
+      v.hitos.push({ tipo: 'estado', texto: estado, cuando, quien });
+      if (RX_EN_DESARROLLO.test(estado) && !v.enDesarrollo) v.enDesarrollo = cuando;
+      if (RX_RESUELTO_DEV.test(estado)) {
+        if (!v.resuelto) { v.resuelto = cuando; v.resueltoPor = quien; }
+        v.resoluciones.push({ cuando, quien });
+      }
+      if (esCerrado(estado) && !v.cerrado) { v.cerrado = cuando; v.cerradoPor = quien; }
+      if (RX_DEVUELTO.test(estado)) v.devoluciones++;
+    }
+  });
+
+  v.hitos.sort((a, b) => new Date(a.cuando) - new Date(b.cuando));
+  v.tiempos = _tiemposDe(v);
+  return v;
+}
+
+const _horas = (a, b) => {
+  if (!a || !b) return null;
+  const h = (new Date(b) - new Date(a)) / 36e5;
+  return isFinite(h) && h >= 0 ? Math.round(h * 10) / 10 : null;
+};
+
+function _tiemposDe(v) {
+  return {
+    // Espera: desde que se creó hasta que alguien empezó a trabajarlo. Si nunca
+    // pasó por «En Desarrollo» (mitad de los casos), se toma hasta que se resolvió.
+    espera: _horas(v.creado, v.enDesarrollo || v.resuelto),
+    desarrollo: _horas(v.enDesarrollo, v.resuelto),
+    resolucion: _horas(v.creado, v.resuelto),   // lo que tardó el equipo de desarrollo
+    verificacion: _horas(v.resuelto, v.cerrado), // lo que tardó QA en verificar
+    total: _horas(v.creado, v.cerrado),
+  };
+}
+
+function _mediana(xs) {
+  const a = xs.filter((x) => x != null && isFinite(x)).sort((p, q) => p - q);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : Math.round(((a[m - 1] + a[m]) / 2) * 10) / 10;
+}
+
+// Tiempos del ciclo de vida: por bug, medianas del equipo, comparación por
+// desarrollador y antigüedad de los que siguen abiertos.
+const RANGOS_EDAD = [
+  { label: '0–1 días', min: 0, max: 2 },
+  { label: '2–3 días', min: 2, max: 4 },
+  { label: '4–7 días', min: 4, max: 8 },
+  { label: '8–14 días', min: 8, max: 15 },
+  { label: 'Más de 14 días', min: 15, max: Infinity },
+];
+
+async function ciclosDeVida() {
+  const hist = await historialBugs();
+  const vidas = Object.values(hist);
+
+  const tiempos = {};
+  vidas.forEach((v) => {
+    tiempos[v.id] = { ...v.tiempos, devoluciones: v.devoluciones, creado: v.creado };
+  });
+
+  const campos = ['espera', 'desarrollo', 'resolucion', 'verificacion', 'total'];
+  const medianas = {};
+  const muestras = {};
+  campos.forEach((c) => {
+    const xs = vidas.map((v) => v.tiempos[c]).filter((x) => x != null);
+    medianas[c] = _mediana(xs);
+    muestras[c] = xs.length;
+  });
+
+  // Comparación por desarrollador (quien marcó «Resuelto por DEV»)
+  const porDevMap = {};
+  vidas.forEach((v) => {
+    if (!v.resuelto || !v.resueltoPor) return;
+    const d = porDevMap[v.resueltoPor] || (porDevMap[v.resueltoPor] = { nombre: v.resueltoPor, n: 0, resolucion: [], desarrollo: [] });
+    d.n++;
+    if (v.tiempos.resolucion != null) d.resolucion.push(v.tiempos.resolucion);
+    if (v.tiempos.desarrollo != null) d.desarrollo.push(v.tiempos.desarrollo);
+  });
+  const porDev = Object.values(porDevMap)
+    .map((d) => ({ nombre: d.nombre, n: d.n, resolucion: _mediana(d.resolucion), desarrollo: _mediana(d.desarrollo) }))
+    .sort((a, b) => b.n - a.n);
+
+  // Antigüedad de los bugs que siguen abiertos
+  const ahora = Date.now();
+  const abiertos = vidas.filter((v) => v.creado && !esCerrado(v.estadoActual) && !esRemovido(v.estadoActual));
+  const antiguedad = RANGOS_EDAD.map((r) => ({ label: r.label, valor: 0, ids: [] }));
+  abiertos.forEach((v) => {
+    const dias = (ahora - new Date(v.creado)) / 864e5;
+    const i = RANGOS_EDAD.findIndex((r) => dias >= r.min && dias < r.max);
+    if (i >= 0) { antiguedad[i].valor++; antiguedad[i].ids.push(v.id); }
+  });
+
+  return {
+    tiempos,
+    medianas,
+    muestras,
+    porDev,
+    antiguedad: antiguedad.filter((a) => a.valor > 0),
+    abiertos: abiertos.length,
+    conDevoluciones: vidas.filter((v) => v.devoluciones > 0).length,
+    devoluciones: vidas.reduce((s, v) => s + v.devoluciones, 0),
+    total: vidas.length,
+  };
+}
 
 function bugsResueltosPorDia(dias = 60) {
   const key = String(dias);
@@ -885,21 +1065,12 @@ function bugsResueltosPorDia(dias = 60) {
 }
 
 async function _bugsResueltosPorDia(dias) {
-  const ids = await wiqlIds("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='" + wq(PROJECT) +
-    "' AND [System.WorkItemType]='" + (await tipos()).bug + "'");
-
+  const hist = await historialBugs();
   const eventos = [];
-  await _chunkForEach(ids, 25, async (id) => {
-    const j = await api('/_apis/wit/workItems/' + id + '/updates', { scope: 'org' });
-    (j.value || []).forEach((u) => {
-      const f = u.fields || {};
-      const st = f['System.State'];
-      if (!st || !RX_RESUELTO_DEV.test(String(st.newValue || ''))) return;
-      const quien = u.revisedBy && (u.revisedBy.displayName || u.revisedBy.uniqueName);
-      const cuando = (f['System.ChangedDate'] && f['System.ChangedDate'].newValue) || u.revisedDate;
-      const fecha = _diaLocal(cuando);
-      if (!quien || !fecha) return;
-      eventos.push({ id, fecha, persona: quien });
+  Object.values(hist).forEach((v) => {
+    v.resoluciones.forEach((r) => {
+      const fecha = _diaLocal(r.cuando);
+      if (r.quien && fecha) eventos.push({ id: v.id, fecha, persona: r.quien });
     });
   });
 
@@ -915,6 +1086,7 @@ function _invalidarDerivados() {
   _husCache.at = 0; _husCache.key = ''; _husCache.data = null;
   _ptsCache.at = 0; _ptsCache.data = null;
   _devCache.at = 0; _devCache.key = ''; _devCache.data = null;
+  _histCache.at = 0; _histCache.data = null;
 }
 
 // Al cambiar de proyecto/organización hay que botar TODO lo cacheado.
@@ -930,7 +1102,7 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
   qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia,
-  casosPorOutcome, ejecucionesDelDia, tipos,
+  casosPorOutcome, ejecucionesDelDia, ciclosDeVida, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
   setResponsableQa, setResponsableQaVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,

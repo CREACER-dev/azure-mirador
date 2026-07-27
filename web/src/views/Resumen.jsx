@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers,
          getEjecuciones, getHusCompletadas, getBugsResueltos, getCasos,
-         getEjecucionesDia } from '../api.js';
+         getEjecucionesDia, getCiclos } from '../api.js';
+import { duracion, colorDuracion } from '../lib/tiempo.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
@@ -42,10 +43,11 @@ export default function Resumen() {
   const [ejec, setEjec] = useState(null); // 2a fase: ejecuciones por día
   const [husDia, setHusDia] = useState(null); // 2a fase: HUs completadas por día
   const [devDia, setDevDia] = useState(null); // 2a fase: bugs resueltos por dev
+  const [ciclos, setCiclos] = useState(null); // 2a fase: tiempos del ciclo de vida
   const [err, setErr] = useState(null);
 
   const load = () => {
-    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null); setDevDia(null);
+    setData(null); setErr(null); setQa(null); setEjec(null); setHusDia(null); setDevDia(null); setCiclos(null);
     Promise.all([getSummary(), getPhases(), getUserStories(), getBugs(), getMembers()])
       .then(([s, p, hus, bugs, members]) => setData({ s, p, hus, bugs, members }))
       .catch((e) => setErr(e.message));
@@ -53,6 +55,7 @@ export default function Resumen() {
     getEjecuciones(60).then(setEjec).catch(() => setEjec({ serie: [], total: 0 }));
     getHusCompletadas(60).then(setHusDia).catch(() => setHusDia({ fechas: [], personas: [], total: 0 }));
     getBugsResueltos(60).then(setDevDia).catch(() => setDevDia({ fechas: [], personas: [], total: 0 }));
+    getCiclos().then(setCiclos).catch(() => setCiclos(null));
   };
   useEffect(load, []);
 
@@ -160,6 +163,22 @@ export default function Resumen() {
     { label: 'Responsable', ancho: 170, celda: (f) => (
       <Persona nombre={f.asignado ? f.asignado.nombre : null}
         color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
+  ];
+
+  // Para el detalle de «Bugs resueltos»: interesa cuánto tardó cada uno.
+  const tiempoDe = (id, campo) => (ciclos && ciclos.tiempos[id] ? ciclos.tiempos[id][campo] : null);
+  const COLS_BUGS_TIEMPO = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Estado', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} /> },
+    { label: 'Espera', ancho: 88, celda: (f) => (
+      <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'espera')) }}>
+        {duracion(tiempoDe(f.id, 'espera'))}</span>) },
+    { label: 'Resolución', ancho: 96, celda: (f) => (
+      <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'resolucion')) }}>
+        {duracion(tiempoDe(f.id, 'resolucion'))}</span>) },
+    { label: 'Total', ancho: 82, celda: (f) => (
+      <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'total')) }}>
+        {duracion(tiempoDe(f.id, 'total'))}</span>) },
   ];
   const COLS_CASOS = [
     { label: 'Título', celda: (f) => f.titulo },
@@ -367,9 +386,94 @@ export default function Resumen() {
         {devDia
           ? <BarrasApiladas fechas={devDia.fechas} personas={devDia.personas}
               colorPersona={colorPersona} unidad="bugs resueltos"
-              onSegmento={(f, p) => abrirDiaEventos(f, p, devDia.eventos, data.bugs, COLS_BUGS, 'Bugs resueltos')} />
+              onSegmento={(f, p) => abrirDiaEventos(f, p, devDia.eventos, data.bugs, COLS_BUGS_TIEMPO, 'Bugs resueltos')} />
           : <div className="loader" style={{ padding: '86px 0' }}><div className="spinner" /><span>Leyendo el historial de los bugs…</span></div>}
       </section>
+
+      <div className="grid-2" style={{ marginBottom: 14 }}>
+        <section className="card">
+          <div className="card-head">
+            <h2>Tiempos de resolución de bugs</h2>
+            {ciclos ? <span className="card-sub">medianas · {ciclos.total} bugs</span> : null}
+          </div>
+          {!ciclos ? (
+            <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Leyendo el historial…</span></div>
+          ) : (
+            <>
+              <div className="tiempos">
+                {[
+                  ['Espera hasta empezar', 'espera', 'Desde que se creó hasta que empezaron a trabajarlo'],
+                  ['Desarrollo', 'desarrollo', 'Desde que pasó a «En Desarrollo» hasta que se resolvió'],
+                  ['Verificación QA', 'verificacion', 'Desde que se resolvió hasta que QA lo cerró'],
+                  ['Ciclo completo', 'total', 'Desde que se creó hasta que se cerró'],
+                ].map(([t, k, ayuda]) => (
+                  <div key={k} className="tiempo" title={ayuda}>
+                    <span className="tiempo-v" style={{ color: colorDuracion(ciclos.medianas[k]) }}>
+                      {duracion(ciclos.medianas[k])}
+                    </span>
+                    <span className="tiempo-t">{t}</span>
+                    <span className="tiempo-n">{ciclos.muestras[k]} bugs</span>
+                  </div>
+                ))}
+              </div>
+
+              <h3 className="sub-h">Por desarrollador · creado → resuelto</h3>
+              <div className="bars">
+                {ciclos.porDev.map((d) => {
+                  const max = Math.max(...ciclos.porDev.map((x) => x.resolucion || 0), 1);
+                  return (
+                    <div className="bar-row" key={d.nombre}>
+                      <span className="bar-label" title={d.nombre}>{d.nombre.split(' ').slice(0, 2).join(' ')}</span>
+                      <div className="bar-track">
+                        <div className="bar-fill" style={{
+                          width: ((d.resolucion || 0) / max) * 100 + '%',
+                          background: colorPersona(d.nombre),
+                        }} />
+                      </div>
+                      <span className="bar-value">{duracion(d.resolucion)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="muted" style={{ fontSize: 11.5, marginTop: 10, marginBottom: 0, lineHeight: 1.5 }}>
+                Son tiempos de calendario, no horas hábiles. {ciclos.conDevoluciones} bug
+                {ciclos.conDevoluciones === 1 ? '' : 's'} tuvo que rehacerse
+                ({ciclos.devoluciones} devolución{ciclos.devoluciones === 1 ? '' : 'es'} en total).
+              </p>
+            </>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Bugs abiertos · por antigüedad</h2>
+            {ciclos ? <span className="card-sub">{ciclos.abiertos} sin cerrar</span> : null}
+          </div>
+          {!ciclos ? (
+            <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Leyendo el historial…</span></div>
+          ) : !ciclos.antiguedad.length ? (
+            <p className="muted empty">No hay bugs abiertos. 🎉</p>
+          ) : (
+            <Bars
+              data={ciclos.antiguedad.map((a, i) => ({
+                label: a.label, value: a.valor,
+                color: ['#0ca30c', '#d99a00', '#eb6834', '#e0622f', '#d03b3b'][i] || 'var(--err)',
+              }))}
+              onBarra={(label) => {
+                const g = ciclos.antiguedad.find((a) => a.label === label);
+                if (!g) return;
+                const ids = new Set(g.ids);
+                setLista({
+                  titulo: `Bugs abiertos · ${label}`,
+                  color: '#e0622f',
+                  columnas: COLS_BUGS_TIEMPO,
+                  filas: data.bugs.filter((b) => ids.has(b.id)),
+                });
+              }}
+            />
+          )}
+        </section>
+      </div>
 
       {/* Col. izquierda: Historias · Col. derecha: Bugs (2 filas: estado / responsable) */}
       <div className="grid-2">
