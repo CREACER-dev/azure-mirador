@@ -222,6 +222,8 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .modal-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(6, 7, 10, .5);
   backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
   display: grid; place-items: center; padding: 20px; animation: fade .15s ease; }
+.modal.ancho { max-width: 940px; }
+.lista-punto { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
 .modal { width: 100%; max-width: 700px; max-height: 86vh; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border-2); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
 .modal-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
@@ -308,6 +310,9 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .donut-leyenda li { display: flex; align-items: center; gap: 8px; padding: 4px 7px;
   border-radius: 7px; font-size: 12.5px; color: var(--text-2); }
 .donut-leyenda li.on { background: var(--surface-2); color: var(--text); }
+.donut-leyenda li.clicable { cursor: pointer; }
+.donut-leyenda li.clicable.on { box-shadow: inset 0 0 0 1px var(--border-2); }
+.donut-tip-c { font-size: 10.5px; color: var(--accent); font-weight: 600; margin-top: 2px; }
 .donut-leyenda i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .donut-lab { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .donut-leyenda b { color: var(--text); font-variant-numeric: tabular-nums; }

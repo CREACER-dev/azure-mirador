@@ -610,11 +610,13 @@ async function _leerTestPoints(force) {
     pts.forEach((pt) => {
       const o = _normOutcome(pt);
       const det = (pt.results && pt.results.lastResultDetails) || {};
+      const ref = pt.testCaseReference || {};
       h.casos.total++; h.casos[o]++;
       h.puntos.push({
         outcome: o,
         iso: det.dateCompleted && !/^0001/.test(det.dateCompleted) ? det.dateCompleted : null,
         quien: det.runBy ? det.runBy.displayName : null,
+        caso: { id: Number(ref.id), titulo: ref.name || '' },
       });
     });
   });
@@ -738,6 +740,49 @@ function _serieDeEventos(eventos, dias) {
   };
 }
 
+// Lista los casos de prueba que están en un resultado concreto. Alimenta el
+// detalle al hacer clic en la torta «Casos de prueba · por outcome».
+// `outcome`: passed | failed | blocked | inprogress | na | none | sin-plan
+async function casosPorOutcome(outcome) {
+  const porHu = await testPointsPorHu();
+  const enPlanes = new Set();
+  const salida = [];
+
+  Object.entries(porHu).forEach(([hu, h]) => {
+    h.puntos.forEach((p) => {
+      const caso = p.caso || {};
+      if (caso.id) enPlanes.add(caso.id);
+      if (p.outcome !== outcome) return;
+      salida.push({
+        id: caso.id || null,
+        titulo: caso.titulo || '',
+        hu: Number(hu),
+        outcome: p.outcome,
+        resultado: OUTCOME_ES[p.outcome] || p.outcome,
+        ejecutadoPor: p.quien,
+        fecha: p.iso,
+      });
+    });
+  });
+
+  // Casos que existen como work item pero no están en ningún plan.
+  if (outcome === 'sin-plan') {
+    const ids = await wiqlIds("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='" + wq(PROJECT) +
+      "' AND [System.WorkItemType]='Test Case'");
+    const fuera = ids.filter((id) => !enPlanes.has(id));
+    if (fuera.length) {
+      const items = await fetchFields(fuera, ['System.Id', 'System.Title']);
+      items.forEach((w) => salida.push({
+        id: w.fields['System.Id'], titulo: w.fields['System.Title'] || '', hu: null,
+        outcome: 'none', resultado: 'Sin plan de pruebas', ejecutadoPor: null, fecha: null,
+      }));
+    }
+  }
+
+  salida.sort((a, b) => (a.id || 0) - (b.id || 0));
+  return salida;
+}
+
 // ── SERIE TEMPORAL: bugs resueltos por DEV, por día y persona ──
 // Se lee el HISTORIAL de cada bug y se cuenta cada vez que alguien lo pasó a
 // «Resuelto por DEV». Detalles que importan:
@@ -803,7 +848,8 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
-  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia, tipos,
+  qaStatuses, ejecucionesPorDia, husCompletadasPorDia, bugsResueltosPorDia,
+  casosPorOutcome, tipos,
   assignWorkItem, changeState, assignVarios, changeStateVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getSummary, getPhases, getQaStatus, getUserStories, getBugs, getMembers,
-         getEjecuciones, getHusCompletadas, getBugsResueltos } from '../api.js';
+         getEjecuciones, getHusCompletadas, getBugsResueltos, getCasos } from '../api.js';
 import Kpi from '../components/Kpi.jsx';
 import Bars from '../components/Bars.jsx';
 import Donut from '../components/Donut.jsx';
@@ -8,8 +8,12 @@ import LineaTiempo from '../components/LineaTiempo.jsx';
 import LineasPersonas from '../components/LineasPersonas.jsx';
 import BarrasApiladas from '../components/BarrasApiladas.jsx';
 import Loader from '../components/Loader.jsx';
-import { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
-import { colorEstadoBug } from '../components/EstadoBug.jsx';
+import QaChip, { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
+import EstadoBug, { colorEstadoBug } from '../components/EstadoBug.jsx';
+import OutcomeChip from '../components/Outcome.jsx';
+import Persona from '../components/Persona.jsx';
+import WiLink from '../components/WiLink.jsx';
+import ListaDetalle from '../components/ListaDetalle.jsx';
 import { paletaPersonas } from '../components/Persona.jsx';
 import { OUTCOME, ORDEN_OUTCOME, COLOR_SIN_PLAN } from '../components/Outcome.jsx';
 
@@ -129,6 +133,87 @@ export default function Resumen() {
   }, [qa]);
 
   const husResp = useMemo(() => (data ? porResponsable(data.hus, colorPersona) : []), [data, colorPersona]);
+
+  // ── Detalle al hacer clic en una porción ──
+  // Cada torta sabe qué elementos hay detrás de cada grupo.
+  const [lista, setLista] = useState(null);
+
+  const colorDe = (segmentos, label) => {
+    const s = (segmentos || []).find((x) => x.label === label);
+    return s ? s.color : 'var(--muted)';
+  };
+
+  // Columnas por tipo de elemento
+  const COLS_HUS = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Test Plan', ancho: 180, celda: (f) => (f.fase === 'Sin fase'
+      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>) },
+    { label: 'Estado QA', ancho: 150, celda: (f) => <QaChip info={qa ? (qa[f.id] || null) : undefined} /> },
+    { label: 'Responsable', ancho: 170, celda: (f) => (
+      <Persona nombre={f.asignado ? f.asignado.nombre : null}
+        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
+  ];
+  const COLS_BUGS = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Estado', ancho: 160, celda: (f) => <EstadoBug estado={f.estado} /> },
+    { label: 'Responsable', ancho: 170, celda: (f) => (
+      <Persona nombre={f.asignado ? f.asignado.nombre : null}
+        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
+  ];
+  const COLS_CASOS = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome || 'none'} texto={f.resultado} /> },
+    { label: 'Historia', ancho: 210, celda: (f) => {
+      if (!f.hu) return <span className="muted">Sin historia</span>;
+      const h = data.hus.find((x) => x.id === f.hu);
+      return <span title={h ? h.titulo : ''}><WiLink id={f.hu}>#{f.hu}</WiLink>{h ? ' · ' + h.titulo.slice(0, 28) : ''}</span>;
+    } },
+  ];
+
+  const grupoCobertura = (h) => {
+    const c = (qa[h.id] || {}).casos || {};
+    if (!c.total) return 'Sin casos de prueba';
+    const con = (c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0);
+    return con === c.total ? 'Ejecutadas' : 'Les falta algún caso';
+  };
+
+  function abrirHus(label, filtro, segmentos, tituloBase) {
+    setLista({
+      titulo: `${tituloBase} · ${label}`,
+      color: colorDe(segmentos, label),
+      columnas: COLS_HUS,
+      filas: data.hus.filter(filtro),
+    });
+  }
+
+  function abrirBugs(label, filtro, segmentos, tituloBase) {
+    setLista({
+      titulo: `${tituloBase} · ${label}`,
+      color: colorDe(segmentos, label),
+      columnas: COLS_BUGS,
+      filas: data.bugs.filter(filtro),
+    });
+  }
+
+  // Los casos de prueba se piden al servidor: no están cargados en la vista.
+  async function abrirCasos(label) {
+    const clave = Object.keys(OUTCOME).find((k) => OUTCOME[k].label === label) ||
+      (label.startsWith('Sin plan') ? 'sin-plan' : null);
+    if (!clave) return;
+    setLista({
+      titulo: `Casos de prueba · ${label}`,
+      color: colorDe(casosOutcome, label),
+      columnas: COLS_CASOS,
+      filas: [],
+      cargando: true,
+    });
+    try {
+      const filas = await getCasos(clave);
+      setLista((prev) => (prev ? { ...prev, filas, cargando: false } : prev));
+    } catch (e) {
+      setLista((prev) => (prev ? { ...prev, filas: [], cargando: false } : prev));
+    }
+  }
   const bugsResp = useMemo(() => (data ? porResponsable(data.bugs, colorPersona) : []), [data, colorPersona]);
 
   if (err) return <div className="banner error">{err}</div>;
@@ -164,14 +249,15 @@ export default function Resumen() {
             ) : null}
           </div>
           {cobertura
-            ? <Donut data={cobertura.segmentos} unidad="historias" />
+            ? <Donut data={cobertura.segmentos} unidad="historias"
+                onSegmento={(l) => abrirHus(l, (h) => grupoCobertura(h) === l, cobertura.segmentos, 'Historias')} />
             : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando ejecuciones…</span></div>}
         </section>
 
         <section className="card">
           <h2>Casos de prueba · por outcome</h2>
           {casosOutcome
-            ? <Donut data={casosOutcome} unidad="casos" />
+            ? <Donut data={casosOutcome} unidad="casos" onSegmento={abrirCasos} />
             : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando ejecuciones…</span></div>}
         </section>
       </div>
@@ -247,23 +333,27 @@ export default function Resumen() {
         <section className="card">
           <h2>Historias de Usuario · por estado QA</h2>
           {husQa
-            ? <Donut data={husQa} unidad="HUs" />
+            ? <Donut data={husQa} unidad="HUs"
+                onSegmento={(l) => abrirHus(l, (h) => qa[h.id] && qa[h.id].estado === l, husQa, 'Historias')} />
             : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando estado QA…</span></div>}
         </section>
 
         <section className="card">
           <h2>Bugs · por estado</h2>
-          <Donut data={bugsEstado} unidad="bugs" />
+          <Donut data={bugsEstado} unidad="bugs"
+            onSegmento={(l) => abrirBugs(l, (b) => b.estado === l, bugsEstado, 'Bugs')} />
         </section>
 
         <section className="card">
           <h2>Historias de Usuario · por responsable</h2>
-          <Donut data={husResp} unidad="HUs" />
+          <Donut data={husResp} unidad="HUs"
+            onSegmento={(l) => abrirHus(l, (h) => (h.asignado ? h.asignado.nombre : SIN_ASIGNAR) === l, husResp, 'Historias')} />
         </section>
 
         <section className="card">
           <h2>Bugs · por responsable</h2>
-          <Donut data={bugsResp} unidad="bugs" />
+          <Donut data={bugsResp} unidad="bugs"
+            onSegmento={(l) => abrirBugs(l, (b) => (b.asignado ? b.asignado.nombre : SIN_ASIGNAR) === l, bugsResp, 'Bugs')} />
         </section>
       </div>
 
@@ -277,6 +367,18 @@ export default function Resumen() {
           <Bars data={fases} color="var(--series-7)" />
         </section>
       </div>
+
+      {lista && (
+        <ListaDetalle
+          titulo={lista.titulo}
+          subtitulo={lista.cargando ? null : `${(lista.filas || []).length} elemento${(lista.filas || []).length === 1 ? '' : 's'}`}
+          color={lista.color}
+          columnas={lista.columnas}
+          filas={lista.filas}
+          cargando={lista.cargando}
+          onClose={() => setLista(null)}
+        />
+      )}
     </div>
   );
 }

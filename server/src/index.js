@@ -117,6 +117,13 @@ app.get('/api/ejecuciones', h((req) => az.ejecucionesPorDia(pedirEntero(req.quer
 app.get('/api/hus-completadas', h((req) => az.husCompletadasPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 app.get('/api/bugs-resueltos', h((req) => az.bugsResueltosPorDia(pedirEntero(req.query.dias, 60, 1, 365))));
 
+const OUTCOMES = ['passed', 'failed', 'blocked', 'inprogress', 'na', 'none', 'sin-plan'];
+app.get('/api/casos', h((req) => {
+  const o = texto(req.query.outcome, 20);
+  if (!OUTCOMES.includes(o)) throw new HttpError(400, 'Resultado no válido: ' + o);
+  return az.casosPorOutcome(o);
+}));
+
 // ── Escritura (requiere PAT con permisos de escritura) ──
 app.patch('/api/workitems/:id/assign', h((req) => {
   const assignee = texto(req.body && req.body.assignee, 320);
