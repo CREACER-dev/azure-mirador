@@ -277,12 +277,61 @@ async function stateOptions(type) {
 // ── ESCRITURA (requiere PAT con Work Items Read & Write) ──
 // Reasigna un work item. `assignee` = uniqueName/email de la persona (o vacío para desasignar).
 async function assignWorkItem(id, assignee) {
-  const patch = [{ op: 'add', path: '/fields/System.AssignedTo', value: assignee || '' }];
-  const r = await api('/_apis/wit/workitems/' + encodeURIComponent(id), {
-    method: 'PATCH', body: patch, scope: 'org', contentType: 'application/json-patch+json',
-  });
+  const r = await _patchCampo(id, 'System.AssignedTo', assignee || '');
   _invalidarDerivados(); // lo cacheado quedó desactualizado
   return { id: r.id, asignado: persona(r.fields && r.fields['System.AssignedTo']) };
+}
+
+// Escribe un campo de un work item. Base de las acciones individuales y masivas.
+async function _patchCampo(id, campo, valor) {
+  return api('/_apis/wit/workitems/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    body: [{ op: 'add', path: '/fields/' + campo, value: valor }],
+    scope: 'org',
+    contentType: 'application/json-patch+json',
+  });
+}
+
+// ── Acciones sobre VARIOS elementos ──
+// Se aplican de a pocos en paralelo y nunca se detiene todo por uno que falle:
+// Azure puede rechazar una transición de estado concreta y el resto debe seguir.
+async function _unoPorUno(ids, tamLote, fn) {
+  const salida = [];
+  for (let i = 0; i < ids.length; i += tamLote) {
+    const lote = ids.slice(i, i + tamLote);
+    const r = await Promise.all(lote.map(async (id) => {
+      try { return { id, ok: true, dato: await fn(id) }; }
+      catch (e) { return { id, ok: false, error: e.message }; }
+    }));
+    salida.push(...r);
+  }
+  return salida;
+}
+
+function _resumen(resultados, mapear) {
+  const ok = resultados.filter((r) => r.ok);
+  return {
+    total: resultados.length,
+    ok: ok.length,
+    aplicados: ok.map(mapear),
+    errores: resultados.filter((r) => !r.ok).map((r) => ({ id: r.id, error: r.error })),
+  };
+}
+
+async function assignVarios(ids, assignee) {
+  const res = await _unoPorUno(ids, 6, (id) => _patchCampo(id, 'System.AssignedTo', assignee || ''));
+  _invalidarDerivados();
+  return _resumen(res, (r) => ({
+    id: r.id, asignado: persona(r.dato.fields && r.dato.fields['System.AssignedTo']),
+  }));
+}
+
+async function changeStateVarios(ids, state) {
+  const res = await _unoPorUno(ids, 6, (id) => _patchCampo(id, 'System.State', state));
+  _invalidarDerivados();
+  return _resumen(res, (r) => ({
+    id: r.id, estado: r.dato.fields && r.dato.fields['System.State'],
+  }));
 }
 
 // Etiquetas legibles del resultado de ejecución (outcome del test point).
@@ -356,10 +405,7 @@ async function detalle(id) {
 
 // Cambia el estado de un work item.
 async function changeState(id, state) {
-  const patch = [{ op: 'add', path: '/fields/System.State', value: state }];
-  const r = await api('/_apis/wit/workitems/' + encodeURIComponent(id), {
-    method: 'PATCH', body: patch, scope: 'org', contentType: 'application/json-patch+json',
-  });
+  const r = await _patchCampo(id, 'System.State', state);
   _invalidarDerivados(); // el estado QA depende de los estados de los bugs
   return { id: r.id, estado: r.fields && r.fields['System.State'] };
 }
@@ -712,6 +758,6 @@ aplicarConexion({ org: process.env.AZDO_ORG, project: process.env.AZDO_PROJECT, 
 module.exports = {
   api, whoami, summary, phases, userStories, bugs, members, stateOptions, detalle, bugDetalle,
   qaStatuses, ejecucionesPorDia, husCompletadasPorDia, tipos,
-  assignWorkItem, changeState,
+  assignWorkItem, changeState, assignVarios, changeStateVarios,
   hayConexion, conexionActual, guardarConexion, probarConexion, configurar, cfg,
 };

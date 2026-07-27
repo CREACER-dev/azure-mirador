@@ -128,6 +128,27 @@ app.patch('/api/workitems/:id/state', h((req) => {
   return az.changeState(pedirId(req.params.id), state);
 }));
 
+// Acciones sobre varios a la vez. Devuelven qué se aplicó y qué falló.
+const MAX_LOTE = 200;
+const pedirIds = (v) => {
+  if (!Array.isArray(v) || !v.length) throw new HttpError(400, 'No hay elementos seleccionados.');
+  if (v.length > MAX_LOTE) throw new HttpError(400, 'Demasiados elementos a la vez (máximo ' + MAX_LOTE + ').');
+  return v.map(pedirId);
+};
+
+app.patch('/api/workitems/assign', h((req) => {
+  const ids = pedirIds(req.body && req.body.ids);
+  const assignee = texto(req.body && req.body.assignee, 320);
+  return az.assignVarios(ids, assignee);
+}));
+
+app.patch('/api/workitems/state', h((req) => {
+  const ids = pedirIds(req.body && req.body.ids);
+  const state = texto(req.body && req.body.state, 200);
+  if (!state) throw new HttpError(400, 'Falta el estado destino.');
+  return az.changeStateVarios(ids, state);
+}));
+
 // Las rutas /api que no existan responden JSON (nunca la página).
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada: ' + req.path }));
 

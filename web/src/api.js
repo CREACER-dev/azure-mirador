@@ -47,3 +47,17 @@ export const changeState = (id, state) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ state }),
   });
+
+// Acciones sobre varios a la vez. Responden { total, ok, aplicados, errores }.
+export const assignVarios = (ids, assignee) =>
+  j('/api/workitems/assign', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, assignee }),
+  });
+export const changeStateVarios = (ids, state) =>
+  j('/api/workitems/state', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, state }),
+  });

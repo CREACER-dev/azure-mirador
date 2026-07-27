@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getBugs, getMembers, getStates, assignWorkItem, changeState } from '../api.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getBugs, getMembers, getStates, assignWorkItem, changeState,
+         assignVarios, changeStateVarios } from '../api.js';
 import Loader from '../components/Loader.jsx';
 import DetalleBug from '../components/DetalleBug.jsx';
 import EstadoBug, { colorEstadoBug as colorEstado, bugCerrado } from '../components/EstadoBug.jsx';
@@ -25,8 +26,12 @@ export default function Bugs() {
   const [fEstado, setFEstado] = useState([]);
   const [fResp, setFResp] = useState([]);
 
+  // Selección múltiple para las acciones masivas.
+  const [seleccion, setSeleccion] = useState(() => new Set());
+  const refTodos = useRef(null);
+
   const load = () => {
-    setBugs(null); setErr(null);
+    setBugs(null); setErr(null); setSeleccion(new Set());
     Promise.all([getBugs(), getMembers(), getStates('Bug')])
       .then(([b, m, s]) => { setBugs(b); setMembers(m); setStates(s); })
       .catch((e) => setErr(e.message));
@@ -68,6 +73,21 @@ export default function Bugs() {
     });
   }, [bugs, q, fEstado, fResp]);
 
+  // Estado de la selección respecto a lo que se ve ahora mismo.
+  const sel = useMemo(() => {
+    const visibles = filtered.filter((b) => seleccion.has(b.id)).length;
+    return {
+      visibles,
+      todos: filtered.length > 0 && visibles === filtered.length,
+      ocultos: seleccion.size - visibles, // seleccionados que los filtros esconden
+    };
+  }, [filtered, seleccion]);
+
+  // La casilla del encabezado queda "a medias" cuando hay selección parcial.
+  useEffect(() => {
+    if (refTodos.current) refTodos.current.indeterminate = sel.visibles > 0 && !sel.todos;
+  }, [sel.visibles, sel.todos]);
+
   if (err) return <div className="banner error">{err}</div>;
   if (!bugs) return <Loader texto="Cargando bugs desde Azure…" />;
 
@@ -101,6 +121,78 @@ export default function Bugs() {
       setMsg({ tipo: 'ok', texto: `✔ Bug #${bug.id} cambiado a "${r.estado}".` });
     } catch (e) {
       setMsg({ tipo: 'error', texto: `No se pudo cambiar el estado de #${bug.id}: ${e.message}` });
+    } finally { setBusy(false); }
+  }
+
+  // ── Selección ──
+  const alternarUno = (id) => setSeleccion((prev) => {
+    const s = new Set(prev);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    return s;
+  });
+
+  // La casilla del encabezado actúa sobre lo VISIBLE, no sobre todo el listado.
+  const alternarTodos = () => setSeleccion((prev) => {
+    const s = new Set(prev);
+    filtered.forEach((b) => (sel.todos ? s.delete(b.id) : s.add(b.id)));
+    return s;
+  });
+
+  // ── Acciones masivas ──
+  // Azure puede rechazar transiciones concretas, así que el backend aplica una
+  // por una y devuelve qué funcionó; los que fallen quedan seleccionados para reintentar.
+  function resumenMsg(r, accion) {
+    if (!r.errores.length) {
+      return { tipo: 'ok', texto: `✔ ${r.ok} bug${r.ok === 1 ? '' : 's'} ${accion}.` };
+    }
+    const detalle = r.errores.slice(0, 3)
+      .map((e) => `#${e.id}: ${String(e.error).slice(0, 90)}`).join(' · ');
+    return {
+      tipo: 'error',
+      texto: `⚠ ${r.ok} de ${r.total} ${accion}. Falló(aron) ${r.errores.length} → ${detalle}` +
+             (r.errores.length > 3 ? ' …' : ''),
+    };
+  }
+
+  async function tras(r, aplicar, accion) {
+    setBugs((prev) => prev.map((b) => (aplicar[b.id] ? { ...b, ...aplicar[b.id] } : b)));
+    setMsg(resumenMsg(r, accion));
+    setSeleccion(new Set(r.errores.map((e) => e.id))); // solo quedan los que fallaron
+  }
+
+  async function estadoVarios(nuevo) {
+    if (!nuevo || !seleccion.size) return;
+    const ids = [...seleccion];
+    if (!window.confirm(
+      `¿Cambiar el estado de ${ids.length} bug${ids.length === 1 ? '' : 's'} a "${nuevo}"?` +
+      `\n\nSe escribirá en Azure DevOps.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await changeStateVarios(ids, nuevo);
+      const aplicar = {};
+      r.aplicados.forEach((a) => { aplicar[a.id] = { estado: a.estado }; });
+      await tras(r, aplicar, `cambiado${r.ok === 1 ? '' : 's'} a "${nuevo}"`);
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: 'No se pudo aplicar: ' + e.message });
+    } finally { setBusy(false); }
+  }
+
+  async function asignarVarios(email) {
+    if (!email || !seleccion.size) return;
+    const p = members.find((m) => m.email === email);
+    const nombre = p ? p.nombre : email;
+    const ids = [...seleccion];
+    if (!window.confirm(
+      `¿Reasignar ${ids.length} bug${ids.length === 1 ? '' : 's'} a ${nombre}?` +
+      `\n\nSe escribirá en Azure DevOps.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await assignVarios(ids, email);
+      const aplicar = {};
+      r.aplicados.forEach((a) => { aplicar[a.id] = { asignado: a.asignado }; });
+      await tras(r, aplicar, `reasignado${r.ok === 1 ? '' : 's'} a ${nombre}`);
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: 'No se pudo aplicar: ' + e.message });
     } finally { setBusy(false); }
   }
 
@@ -155,11 +247,50 @@ export default function Bugs() {
         {hayFiltro ? <button className="btn ghost sm" onClick={limpiar}>Limpiar filtros</button> : null}
       </div>
 
+      {seleccion.size > 0 && (
+        <div className="bulk">
+          <span className="bulk-n">
+            {seleccion.size} seleccionado{seleccion.size === 1 ? '' : 's'}
+          </span>
+          {sel.ocultos > 0 && (
+            <span className="bulk-aviso" title="Los filtros actuales esconden parte de la selección">
+              ⚠ {sel.ocultos} no visible{sel.ocultos === 1 ? '' : 's'}
+            </span>
+          )}
+          <select className="select" value="" disabled={busy}
+            onChange={(e) => estadoVarios(e.target.value)}>
+            <option value="">Cambiar estado a…</option>
+            {states.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          </select>
+          <select className="select" value="" disabled={busy}
+            onChange={(e) => asignarVarios(e.target.value)}>
+            <option value="">Reasignar a…</option>
+            {members.map((m) => <option key={m.email} value={m.email}>{m.nombre}</option>)}
+          </select>
+          <button className="btn ghost sm" disabled={busy} onClick={() => setSeleccion(new Set())}>
+            Limpiar selección
+          </button>
+          {busy && <span className="bulk-aviso">Aplicando…</span>}
+        </div>
+      )}
+
       <section className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table className="tbl">
             <thead>
               <tr>
+                <th style={{ width: 40 }}>
+                  <input
+                    ref={refTodos}
+                    type="checkbox"
+                    className="chk"
+                    checked={sel.todos}
+                    disabled={busy || !filtered.length}
+                    onChange={alternarTodos}
+                    title={sel.todos ? 'Quitar la selección de lo visible' : 'Seleccionar todo lo visible'}
+                    aria-label="Seleccionar todos los bugs visibles"
+                  />
+                </th>
                 <th style={{ width: 74 }}>ID</th>
                 <th style={{ minWidth: 280 }}>Título</th>
                 <th style={{ width: 160 }}>Estado</th>
@@ -169,11 +300,21 @@ export default function Bugs() {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={5} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
+                <tr><td colSpan={6} className="muted empty" style={{ textAlign: 'center', padding: '26px' }}>
                   Sin resultados para los filtros aplicados.
                 </td></tr>
               ) : filtered.map((b) => (
-                <tr key={b.id}>
+                <tr key={b.id} className={seleccion.has(b.id) ? 'sel' : undefined}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      className="chk"
+                      checked={seleccion.has(b.id)}
+                      disabled={busy}
+                      onChange={() => alternarUno(b.id)}
+                      aria-label={'Seleccionar bug ' + b.id}
+                    />
+                  </td>
                   <td><WiLink id={b.id} /></td>
                   <td>{b.titulo}</td>
                   <td><EstadoBug estado={b.estado} /></td>
