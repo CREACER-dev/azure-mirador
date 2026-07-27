@@ -144,11 +144,6 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .kpi-label { margin-top: 3px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
 .kpi-sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
 .kpi-accent { height: 3px; width: 34px; border-radius: 3px; background: var(--accent); margin-bottom: 12px; }
-/* Columna de KPIs apilados (para emparejar con una card al lado) */
-.kpi-col { display: flex; flex-direction: column; gap: 14px; }
-.kpi-col .kpi { flex: 1; display: flex; flex-direction: column; justify-content: center; }
-/* Un panel dentro de la columna conserva su alto natural */
-.kpi-col .panel { margin-bottom: 0; flex: none; }
 
 /* Cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: var(--shadow); }

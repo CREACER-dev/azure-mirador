@@ -10,8 +10,6 @@ import Loader from '../components/Loader.jsx';
 import { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
 import { colorEstadoBug } from '../components/EstadoBug.jsx';
 import { paletaPersonas } from '../components/Persona.jsx';
-import Panel from '../components/Panel.jsx';
-import Chip from '../components/Chip.jsx';
 import { OUTCOME, ORDEN_OUTCOME, COLOR_SIN_PLAN } from '../components/Outcome.jsx';
 
 const SIN_ASIGNAR = 'Sin asignar';
@@ -149,27 +147,23 @@ export default function Resumen() {
         <button className="btn ghost" onClick={load}>Actualizar</button>
       </div>
 
-      <div className="grid-2" style={{ marginBottom: 14 }}>
-        <div className="kpi-col">
-          <Kpi label="Work items" value={s.total} />
-          <Kpi label="Test Plans (Fases)" value={s.porTipo['Test Plan'] || 0} />
+      <div className="kpi-row">
+        <Kpi label="Work items" value={s.total} />
+        <Kpi label="Test Plans (Fases)" value={s.porTipo['Test Plan'] || 0} />
+      </div>
 
-          {cobertura && (
-            <Panel
-              titulo="Historias ejecutadas"
-              valor={cobertura.ejecutadas}
-              sub={`de ${cobertura.total} historias`}
-              sub2={`${cobertura.pct}% con todos sus casos ejecutados`}
-              segmentos={cobertura.segmentos}
-            >
-              <div className="chips">
-                {cobertura.segmentos.map((s2) => (
-                  <Chip key={s2.label} label={s2.label} valor={s2.valor} color={s2.color} />
-                ))}
-              </div>
-            </Panel>
-          )}
-        </div>
+      <div className="grid-2" style={{ marginBottom: 14 }}>
+        <section className="card">
+          <div className="card-head">
+            <h2>Historias de Usuario · ejecutadas</h2>
+            {cobertura ? (
+              <span className="card-sub">{cobertura.ejecutadas} de {cobertura.total} · {cobertura.pct}%</span>
+            ) : null}
+          </div>
+          {cobertura
+            ? <Donut data={cobertura.segmentos} unidad="historias" />
+            : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando ejecuciones…</span></div>}
+        </section>
 
         <section className="card">
           <h2>Casos de prueba · por outcome</h2>
