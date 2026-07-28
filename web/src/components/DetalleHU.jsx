@@ -3,9 +3,10 @@ import { getDetalle, changeState } from '../api.js';
 import { IconX } from './Icons.jsx';
 import EstadoBug from './EstadoBug.jsx';
 import Persona from './Persona.jsx';
-import WiLink from './WiLink.jsx';
+import WiLink, { urlWorkItem } from './WiLink.jsx';
 import { useDialogo } from './Confirmacion.jsx';
 import OutcomeChip from './Outcome.jsx';
+import BotonExcel from './BotonExcel.jsx';
 
 export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEstadoChange }) {
   const [data, setData] = useState(null);
@@ -46,6 +47,39 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
     } finally { setSaving(false); }
   }
 
+  // El archivo lleva las dos tablas del detalle, cada una en su hoja.
+  function hojasDeLaHu() {
+    if (!data) return [];
+    const fecha = (f) => (f ? new Date(f).toLocaleDateString('es-CO') : '');
+    return [
+      {
+        nombre: 'Casos de prueba',
+        columnas: [
+          { label: 'ID', ancho: 11 }, { label: 'Título', ancho: 58 },
+          { label: 'Resultado', ancho: 16 }, { label: 'Estado del work item', ancho: 22 },
+          { label: 'Última ejecución', ancho: 16 }, { label: 'Ejecutado por', ancho: 28 },
+          { label: 'Enlace', ancho: 62 },
+        ],
+        filas: data.casos.map((c) => [
+          c.id, c.titulo, c.resultado || '', c.estadoWi || '',
+          fecha(c.fecha), c.ejecutadoPor || '', urlWorkItem(c.id),
+        ]),
+      },
+      {
+        nombre: 'Bugs',
+        columnas: [
+          { label: 'ID', ancho: 11 }, { label: 'Título', ancho: 58 },
+          { label: 'Vínculo', ancho: 16 }, { label: 'Estado', ancho: 24 },
+          { label: 'Responsable', ancho: 28 }, { label: 'Enlace', ancho: 62 },
+        ],
+        filas: data.bugs.map((b) => [
+          b.id, b.titulo, b.relacion || '', b.estado || '',
+          b.asignado ? b.asignado.nombre : '', urlWorkItem(b.id),
+        ]),
+      },
+    ];
+  }
+
   return (
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={'Detalle HU ' + hu.id}>
@@ -73,7 +107,15 @@ export default function DetalleHU({ hu, states = [], colorPersona, onClose, onEs
               )}
             </div>
           </div>
-          <button className="modal-close" onClick={onClose} aria-label="Cerrar"><IconX /></button>
+          <div className="row-actions" style={{ marginLeft: 'auto' }}>
+            <BotonExcel
+              nombre={`HU ${hu.id}`}
+              disabled={!data}
+              titulo="Descargar los casos de prueba y los bugs de esta historia"
+              hojas={hojasDeLaHu}
+            />
+            <button className="modal-close" onClick={onClose} aria-label="Cerrar"><IconX /></button>
+          </div>
         </div>
 
         <div className="modal-body">

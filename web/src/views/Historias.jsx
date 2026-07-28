@@ -10,7 +10,8 @@ import QaChip, { colorEstadoQa, ORDEN_QA } from '../components/QaChip.jsx';
 import Persona, { paletaPersonas, iniciales, nombreCorto } from '../components/Persona.jsx';
 import Panel from '../components/Panel.jsx';
 import Chip from '../components/Chip.jsx';
-import WiLink from '../components/WiLink.jsx';
+import WiLink, { urlWorkItem } from '../components/WiLink.jsx';
+import BotonExcel from '../components/BotonExcel.jsx';
 import { IconSearch, IconEye, IconUser, IconUserCheck } from '../components/Icons.jsx';
 
 const SIN_ASIGNAR = '__none__';
@@ -241,7 +242,37 @@ export default function Historias() {
     <div className="view">
       <div className="view-head">
         <h1>Historias de Usuario</h1>
-        <button className="btn ghost" onClick={load} disabled={busy}>Actualizar</button>
+        <div className="row-actions">
+          <BotonExcel
+            nombre="Historias"
+            disabled={busy || !filtered.length}
+            titulo={`Descargar las ${filtered.length} historias que se están viendo`}
+            hojas={() => [{
+              nombre: 'Historias',
+              columnas: [
+                { label: 'ID', ancho: 11 }, { label: 'Título', ancho: 58 },
+                { label: 'Test Plan', ancho: 30 }, { label: 'Estado QA', ancho: 18 },
+                { label: 'Estado Azure', ancho: 28 }, { label: 'Responsable Azure', ancho: 26 },
+                { label: 'Responsable QA', ancho: 26 }, { label: 'Casos', ancho: 8 },
+                { label: 'Ejecutados', ancho: 11 }, { label: 'Passed', ancho: 9 },
+                { label: 'Failed', ancho: 9 }, { label: 'Blocked', ancho: 9 },
+                { label: 'N/A', ancho: 8 }, { label: 'Enlace', ancho: 62 },
+              ],
+              filas: filtered.map((h) => {
+                const c = (qa && qa[h.id] && qa[h.id].casos) || {};
+                const ejec = c.total ? (c.passed + c.failed + c.blocked + c.na) : null;
+                return [
+                  h.id, h.titulo, h.fase === SIN_FASE ? '' : h.fase,
+                  qa && qa[h.id] ? qa[h.id].estado : '', h.estado,
+                  h.asignado ? h.asignado.nombre : '', h.responsableQa || '',
+                  c.total ?? null, ejec, c.passed ?? null, c.failed ?? null,
+                  c.blocked ?? null, c.na ?? null, urlWorkItem(h.id),
+                ];
+              }),
+            }]}
+          />
+          <button className="btn ghost" onClick={load} disabled={busy}>Actualizar</button>
+        </div>
       </div>
 
       {msg && <div className={'banner ' + (msg.tipo === 'ok' ? 'ok' : 'error')}>{msg.texto}</div>}

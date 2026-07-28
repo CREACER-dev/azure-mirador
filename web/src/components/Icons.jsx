@@ -47,6 +47,11 @@ export const IconUserCheck = ({ size = 16 }) => (
     <circle cx="9" cy="8" r="4" /><path d="M2 21c0-4 3.4-6.5 7-6.5 1 0 2 .2 2.8.5M16 18l2 2 4-4" />
   </svg>
 );
+export const IconDescarga = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v12M7 11l5 5 5-5M4 20h16" />
+  </svg>
+);
 export const IconGear = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="12" r="3" />

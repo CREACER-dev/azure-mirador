@@ -165,20 +165,26 @@ export default function Resumen() {
 
   // Columnas por tipo de elemento
   const COLS_HUS = [
-    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
     { label: 'Test Plan', ancho: 180, celda: (f) => (f.fase === 'Sin fase'
-      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>) },
-    { label: 'Estado QA', ancho: 150, celda: (f) => <QaChip info={qa ? (qa[f.id] || null) : undefined} /> },
+      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>),
+      exportar: (f) => (f.fase === 'Sin fase' ? '' : f.fase) },
+    { label: 'Estado QA', ancho: 150, celda: (f) => <QaChip info={qa ? (qa[f.id] || null) : undefined} />,
+      exportar: (f) => (qa && qa[f.id] ? qa[f.id].estado : ''), anchoExcel: 18 },
     { label: 'Responsable', ancho: 170, celda: (f) => (
       <Persona nombre={f.asignado ? f.asignado.nombre : null}
-        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
+        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />),
+      exportar: (f) => (f.asignado ? f.asignado.nombre : '') },
+    { label: 'Responsable QA', exportar: (f) => f.responsableQa || '', soloExcel: true },
   ];
   const COLS_BUGS = [
-    { label: 'Título', celda: (f) => f.titulo },
-    { label: 'Estado', ancho: 160, celda: (f) => <EstadoBug estado={f.estado} /> },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
+    { label: 'Estado', ancho: 160, celda: (f) => <EstadoBug estado={f.estado} />,
+      exportar: (f) => f.estado, anchoExcel: 24 },
     { label: 'Responsable', ancho: 170, celda: (f) => (
       <Persona nombre={f.asignado ? f.asignado.nombre : null}
-        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
+        color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />),
+      exportar: (f) => (f.asignado ? f.asignado.nombre : '') },
   ];
 
   // Desglose de casos de una historia: explica por qué quedó en su grupo.
@@ -205,39 +211,73 @@ export default function Resumen() {
     );
   };
 
+  // El desglose que en pantalla son puntos de colores, en la hoja son números:
+  // así se puede filtrar y sumar («muéstrame las que tienen algún Failed»).
+  const casosDe = (f) => (qa && qa[f.id] && qa[f.id].casos) || {};
+  const sinEjecutar = (c) => (c.total
+    ? c.total - ((c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0))
+    : null);
+
   const COLS_HUS_CASOS = [
-    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
     { label: 'Test Plan', ancho: 150, celda: (f) => (f.fase === 'Sin fase'
-      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>) },
+      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>),
+      exportar: (f) => (f.fase === 'Sin fase' ? '' : f.fase) },
     { label: 'Casos de prueba', ancho: 210, celda: desgloseCasos },
     { label: 'Responsable QA', ancho: 150, celda: (f) => (f.responsableQa
       ? <Persona nombre={f.responsableQa} color={colorPersona(f.responsableQa)} corto />
-      : <span className="muted">Sin asignar</span>) },
+      : <span className="muted">Sin asignar</span>),
+      exportar: (f) => f.responsableQa || '' },
+    { label: 'Casos', soloExcel: true, anchoExcel: 8, exportar: (f) => casosDe(f).total ?? null },
+    { label: 'Passed', soloExcel: true, anchoExcel: 9, exportar: (f) => casosDe(f).passed ?? null },
+    { label: 'Failed', soloExcel: true, anchoExcel: 9, exportar: (f) => casosDe(f).failed ?? null },
+    { label: 'Blocked', soloExcel: true, anchoExcel: 9, exportar: (f) => casosDe(f).blocked ?? null },
+    { label: 'N/A', soloExcel: true, anchoExcel: 8, exportar: (f) => casosDe(f).na ?? null },
+    { label: 'Sin ejecutar', soloExcel: true, anchoExcel: 12, exportar: (f) => sinEjecutar(casosDe(f)) },
   ];
 
   // Para el detalle de «Bugs resueltos»: interesa cuánto tardó cada uno.
   const tiempoDe = (id, campo) => (ciclos && ciclos.tiempos[id] ? ciclos.tiempos[id][campo] : null);
+  // En pantalla el tiempo se lee («2,4 d»), pero en la hoja hace falta el número
+  // crudo en horas para poder promediar y ordenar. Van las dos columnas.
+  const horas = (id, campo) => {
+    const h = tiempoDe(id, campo);
+    return h == null || !isFinite(h) ? null : Math.round(h * 10) / 10;
+  };
   const COLS_BUGS_TIEMPO = [
-    { label: 'Título', celda: (f) => f.titulo },
-    { label: 'Estado', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} /> },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
+    { label: 'Estado', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} />,
+      exportar: (f) => f.estado, anchoExcel: 24 },
     { label: 'Espera', ancho: 88, celda: (f) => (
       <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'espera')) }}>
-        {duracion(tiempoDe(f.id, 'espera'))}</span>) },
+        {duracion(tiempoDe(f.id, 'espera'))}</span>),
+      exportar: (f) => duracion(tiempoDe(f.id, 'espera')), anchoExcel: 12 },
     { label: 'Resolución', ancho: 96, celda: (f) => (
       <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'resolucion')) }}>
-        {duracion(tiempoDe(f.id, 'resolucion'))}</span>) },
+        {duracion(tiempoDe(f.id, 'resolucion'))}</span>),
+      exportar: (f) => duracion(tiempoDe(f.id, 'resolucion')), anchoExcel: 12 },
     { label: 'Total', ancho: 82, celda: (f) => (
       <span className="celda-dur" style={{ color: colorDuracion(tiempoDe(f.id, 'total')) }}>
-        {duracion(tiempoDe(f.id, 'total'))}</span>) },
+        {duracion(tiempoDe(f.id, 'total'))}</span>),
+      exportar: (f) => duracion(tiempoDe(f.id, 'total')), anchoExcel: 12 },
+    { label: 'Espera (h)', soloExcel: true, anchoExcel: 12, exportar: (f) => horas(f.id, 'espera') },
+    { label: 'Resolución (h)', soloExcel: true, anchoExcel: 14, exportar: (f) => horas(f.id, 'resolucion') },
+    { label: 'Total (h)', soloExcel: true, anchoExcel: 12, exportar: (f) => horas(f.id, 'total') },
   ];
+  const tituloHu = (id) => {
+    const h = id && data ? data.hus.find((x) => x.id === id) : null;
+    return h ? h.titulo : '';
+  };
   const COLS_CASOS = [
-    { label: 'Título', celda: (f) => f.titulo },
-    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome || 'none'} texto={f.resultado} /> },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
+    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome || 'none'} texto={f.resultado} />,
+      exportar: (f) => f.resultado || '', anchoExcel: 16 },
     { label: 'Historia', ancho: 210, celda: (f) => {
       if (!f.hu) return <span className="muted">Sin historia</span>;
       const h = data.hus.find((x) => x.id === f.hu);
       return <span title={h ? h.titulo : ''}><WiLink id={f.hu}>#{f.hu}</WiLink>{h ? ' · ' + h.titulo.slice(0, 28) : ''}</span>;
-    } },
+    }, exportar: (f) => (f.hu ? '#' + f.hu : ''), anchoExcel: 11 },
+    { label: 'Título de la historia', soloExcel: true, anchoExcel: 52, exportar: (f) => tituloHu(f.hu) },
   ];
 
 
@@ -264,11 +304,13 @@ export default function Resumen() {
 
   // ── Detalle de un día en las líneas de tiempo ──
   const COLS_CASOS_DIA = [
-    { label: 'Título', celda: (f) => f.titulo },
-    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome} texto={f.resultado} /> },
+    { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
+    { label: 'Resultado', ancho: 130, celda: (f) => <OutcomeChip outcome={f.outcome} texto={f.resultado} />,
+      exportar: (f) => f.resultado || '', anchoExcel: 16 },
     { label: 'Ejecutado por', ancho: 200, celda: (f) => (
       <Persona nombre={f.ejecutadoPor || null}
-        color={f.ejecutadoPor ? colorPersona(f.ejecutadoPor) : null} corto />) },
+        color={f.ejecutadoPor ? colorPersona(f.ejecutadoPor) : null} corto />),
+      exportar: (f) => f.ejecutadoPor || '', anchoExcel: 28 },
   ];
 
   async function abrirDiaEjecuciones(fecha) {
@@ -304,12 +346,16 @@ export default function Resumen() {
     const porId = {};
     evs.forEach((e) => { porId[e.id] = e.resultado; });
     const cols = [
-      { label: 'Título', celda: (f) => f.titulo },
+      { label: 'Título', celda: (f) => f.titulo, exportar: (f) => f.titulo, anchoExcel: 58 },
       { label: 'Resultado de la revisión', ancho: 180, celda: (f) => (
         porId[f.id] === 'devuelto'
           ? <span className="estado con-color" style={{ '--cc': 'var(--err)' }}><i className="chip-dot" />Devuelto al dev</span>
-          : <span className="estado con-color" style={{ '--cc': 'var(--ok)' }}><i className="chip-dot" />Aprobado</span>) },
-      { label: 'Estado actual', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} /> },
+          : <span className="estado con-color" style={{ '--cc': 'var(--ok)' }}><i className="chip-dot" />Aprobado</span>),
+        exportar: (f) => (porId[f.id] === 'devuelto' ? 'Devuelto al dev' : 'Aprobado'), anchoExcel: 20 },
+      { label: 'Estado actual', ancho: 150, celda: (f) => <EstadoBug estado={f.estado} />,
+        exportar: (f) => f.estado, anchoExcel: 24 },
+      { label: 'Revisado por', soloExcel: true, anchoExcel: 28, exportar: () => persona },
+      { label: 'Fecha de revisión', soloExcel: true, anchoExcel: 16, exportar: () => fecha },
     ];
     setLista({
       titulo: `Regresiones · ${persona}`,
