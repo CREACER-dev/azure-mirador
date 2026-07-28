@@ -11,7 +11,8 @@ import EstadoBug, { colorEstadoBug as colorEstado, bugCerrado } from '../compone
 import Persona, { paletaPersonas, iniciales, nombreCorto } from '../components/Persona.jsx';
 import Panel from '../components/Panel.jsx';
 import Chip from '../components/Chip.jsx';
-import WiLink from '../components/WiLink.jsx';
+import WiLink, { urlWorkItem } from '../components/WiLink.jsx';
+import BotonExcel from '../components/BotonExcel.jsx';
 import { IconSearch, IconEye, IconFlag, IconUser } from '../components/Icons.jsx';
 
 const SIN_ASIGNAR = '__none__';
@@ -212,7 +213,36 @@ export default function Bugs() {
     <div className="view">
       <div className="view-head">
         <h1>Bugs</h1>
-        <button className="btn ghost" onClick={load} disabled={busy}>Actualizar</button>
+        <div className="row-actions">
+          <BotonExcel
+            nombre="Bugs"
+            disabled={busy || !ordenado.length}
+            titulo={`Descargar los ${ordenado.length} bugs que se están viendo`}
+            hojas={() => [{
+              nombre: 'Bugs',
+              columnas: [
+                { label: 'ID', ancho: 11 }, { label: 'Título', ancho: 58 },
+                { label: 'Estado', ancho: 24 }, { label: 'Sin cerrar', ancho: 11 },
+                { label: 'Responsable', ancho: 26 }, { label: 'Prioridad', ancho: 10 },
+                { label: 'Creado', ancho: 12 },
+                { label: 'Espera (h)', ancho: 12 }, { label: 'Resolución (h)', ancho: 14 },
+                { label: 'Verificación (h)', ancho: 15 }, { label: 'Total (h)', ancho: 11 },
+                { label: 'Devoluciones', ancho: 13 }, { label: 'Enlace', ancho: 62 },
+              ],
+              filas: ordenado.map((b) => {
+                const t = (ciclos && ciclos.tiempos[b.id]) || {};
+                return [
+                  b.id, b.titulo, b.estado, bugCerrado(b.estado) ? 'No' : 'Sí',
+                  b.asignado ? b.asignado.nombre : '', b.prioridad ?? null,
+                  t.creado ? new Date(t.creado).toLocaleDateString('es-CO') : '',
+                  t.espera ?? null, t.resolucion ?? null, t.verificacion ?? null, t.total ?? null,
+                  t.devoluciones ?? null, urlWorkItem(b.id),
+                ];
+              }),
+            }]}
+          />
+          <button className="btn ghost" onClick={load} disabled={busy}>Actualizar</button>
+        </div>
       </div>
 
       {msg && <div className={'banner ' + (msg.tipo === 'ok' ? 'ok' : 'error')}>{msg.texto}</div>}

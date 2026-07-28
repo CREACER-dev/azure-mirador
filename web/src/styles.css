@@ -195,6 +195,8 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .table-wrap { width: 100%; overflow-x: auto; }
 .row-actions { display: inline-flex; gap: 6px; }
 .btn.sm { padding: 5px 11px; font-size: 12px; }
+.btn-excel { display: inline-flex; align-items: center; gap: 6px; }
+.btn-excel:hover:not(:disabled) { color: var(--ok); border-color: var(--ok); }
 
 /* Selección múltiple */
 .chk { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer; vertical-align: middle; }
