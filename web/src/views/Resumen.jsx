@@ -112,29 +112,43 @@ export default function Resumen() {
     ],
   })) : []), [ejec]);
 
-  // Cobertura de ejecución: una historia está "ejecutada" cuando TODOS sus casos
-  // tienen un resultado (Passed, Failed, Blocked o N/A). Si a alguno le falta
-  // ejecutarse —o quedó a medias— la historia todavía no cuenta.
-  // Las que no tienen casos se muestran aparte: no es lo mismo "falta probarla"
-  // que "no hay nada que probar".
-  const cobertura = useMemo(() => {
+  // Resultado de la ejecución de cada historia. Los casos marcados N/A se
+  // ignoran a la hora de decidir si "todo pasó": no son un fallo ni un pendiente.
+  // El orden importa, porque un fallo pesa más que un bloqueo.
+  const COLORES_RESULTADO = {
+    'Todo Passed': '#0ca30c',
+    'Con algún Failed': '#d03b3b',
+    'Con algún Blocked': '#e0622f',
+    'Solo casos N/A': '#9aa0a6',
+    'Ejecución incompleta': '#8a94a6',
+    'Sin casos de prueba': '#b6bac0',
+  };
+
+  function grupoResultado(c) {
+    if (!c || !c.total) return 'Sin casos de prueba';
+    const conResultado = (c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0);
+    if (conResultado < c.total || c.inprogress > 0) return 'Ejecución incompleta';
+    if (c.failed > 0) return 'Con algún Failed';
+    if (c.blocked > 0) return 'Con algún Blocked';
+    if (!c.passed) return 'Solo casos N/A'; // todo N/A: no se validó nada
+    return 'Todo Passed';
+  }
+
+  const resultado = useMemo(() => {
     if (!qa) return null;
-    let ejecutadas = 0, parciales = 0, sinCasos = 0;
+    const cuenta = {};
     Object.values(qa).forEach((x) => {
-      const c = x.casos || {};
-      if (!c.total) { sinCasos++; return; }
-      const conResultado = (c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0);
-      if (conResultado === c.total) ejecutadas++; else parciales++;
+      const g = grupoResultado(x.casos);
+      cuenta[g] = (cuenta[g] || 0) + 1;
     });
-    const total = ejecutadas + parciales + sinCasos;
+    const total = Object.values(cuenta).reduce((s, x) => s + x, 0);
+    const aprobadas = cuenta['Todo Passed'] || 0;
     return {
-      ejecutadas, parciales, sinCasos, total,
-      pct: total ? Math.round((ejecutadas / total) * 100) : 0,
-      segmentos: [
-        { label: 'Ejecutadas', valor: ejecutadas, color: '#0ca30c' },
-        { label: 'Les falta algún caso', valor: parciales, color: '#8a94a6' },
-        { label: 'Sin casos de prueba', valor: sinCasos, color: '#b6bac0' },
-      ].filter((s) => s.valor > 0),
+      aprobadas, total,
+      pct: total ? Math.round((aprobadas / total) * 100) : 0,
+      segmentos: Object.keys(COLORES_RESULTADO)
+        .filter((k) => cuenta[k])
+        .map((k) => ({ label: k, valor: cuenta[k], color: COLORES_RESULTADO[k] })),
     };
   }, [qa]);
 
@@ -167,6 +181,40 @@ export default function Resumen() {
         color={f.asignado ? colorPersona(f.asignado.nombre) : null} corto />) },
   ];
 
+  // Desglose de casos de una historia: explica por qué quedó en su grupo.
+  const desgloseCasos = (h) => {
+    const c = (qa && qa[h.id] && qa[h.id].casos) || null;
+    if (!c || !c.total) return <span className="muted">Sin casos</span>;
+    const pendientes = c.total - (c.passed + c.failed + c.blocked + c.na);
+    const partes = [
+      ['Passed', c.passed, 'var(--ok)'],
+      ['Failed', c.failed, 'var(--err)'],
+      ['Blocked', c.blocked, '#e0622f'],
+      ['N/A', c.na, 'var(--muted)'],
+      ['sin ejecutar', pendientes, '#8a94a6'],
+    ].filter(([, n]) => n > 0);
+    return (
+      <span className="desglose">
+        {partes.map(([t, n, color]) => (
+          <span key={t} className="desglose-p" title={t}>
+            <i style={{ background: color }} />{n}
+          </span>
+        ))}
+        <span className="desglose-tot">de {c.total}</span>
+      </span>
+    );
+  };
+
+  const COLS_HUS_CASOS = [
+    { label: 'Título', celda: (f) => f.titulo },
+    { label: 'Test Plan', ancho: 150, celda: (f) => (f.fase === 'Sin fase'
+      ? <span className="muted">Sin fase</span> : <span className="estado">{f.fase}</span>) },
+    { label: 'Casos de prueba', ancho: 210, celda: desgloseCasos },
+    { label: 'Responsable QA', ancho: 150, celda: (f) => (f.responsableQa
+      ? <Persona nombre={f.responsableQa} color={colorPersona(f.responsableQa)} corto />
+      : <span className="muted">Sin asignar</span>) },
+  ];
+
   // Para el detalle de «Bugs resueltos»: interesa cuánto tardó cada uno.
   const tiempoDe = (id, campo) => (ciclos && ciclos.tiempos[id] ? ciclos.tiempos[id][campo] : null);
   const COLS_BUGS_TIEMPO = [
@@ -192,18 +240,12 @@ export default function Resumen() {
     } },
   ];
 
-  const grupoCobertura = (h) => {
-    const c = (qa[h.id] || {}).casos || {};
-    if (!c.total) return 'Sin casos de prueba';
-    const con = (c.passed || 0) + (c.failed || 0) + (c.blocked || 0) + (c.na || 0);
-    return con === c.total ? 'Ejecutadas' : 'Les falta algún caso';
-  };
 
-  function abrirHus(label, filtro, segmentos, tituloBase) {
+  function abrirHus(label, filtro, segmentos, tituloBase, columnas) {
     setLista({
       titulo: `${tituloBase} · ${label}`,
       color: colorDe(segmentos, label),
-      columnas: COLS_HUS,
+      columnas: columnas || COLS_HUS,
       filas: data.hus.filter(filtro),
     });
   }
@@ -326,14 +368,18 @@ export default function Resumen() {
       <div className="grid-2" style={{ marginBottom: 14 }}>
         <section className="card">
           <div className="card-head">
-            <h2>Historias de Usuario · ejecutadas</h2>
-            {cobertura ? (
-              <span className="card-sub">{cobertura.ejecutadas} de {cobertura.total} · {cobertura.pct}%</span>
+            <h2>Historias de Usuario · resultado de ejecución</h2>
+            {resultado ? (
+              <span className="card-sub">
+                {resultado.aprobadas} con todo Passed · {resultado.pct}%
+              </span>
             ) : null}
           </div>
-          {cobertura
-            ? <Donut data={cobertura.segmentos} unidad="historias"
-                onSegmento={(l) => abrirHus(l, (h) => grupoCobertura(h) === l, cobertura.segmentos, 'Historias')} />
+          {resultado
+            ? <Donut data={resultado.segmentos} unidad="historias"
+                onSegmento={(l) => abrirHus(
+                  l, (h) => grupoResultado((qa[h.id] || {}).casos) === l,
+                  resultado.segmentos, 'Historias', COLS_HUS_CASOS)} />
             : <div className="loader" style={{ padding: '52px 0' }}><div className="spinner" /><span>Calculando ejecuciones…</span></div>}
         </section>
 
